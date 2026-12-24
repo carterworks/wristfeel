@@ -1,0 +1,84 @@
+namespace game
+
+priv const RECORD_BY_SCENE_ID_00FBAC: u32 = 0x010294
+priv const SPAWN_RECORDS_00FBAC: u32 = 0xFDD4
+
+pub fn routine_654_state_04_scroll_to_next(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00FBAC)?
+
+    let object = m.cpu.a[0].long()
+    write_long(mut m, PART_OBJECT_2.address, 0x080000)
+    let pad1_state = read_byte(mut m, PAD1_STATE.address)
+    m.charge(70 + 168 + 112)
+    if pad1_state & 0x20 != 0 {
+        write_long(mut m, PART_OBJECT_2.address, 0x100000)
+        m.charge(56 + 168)
+    } else {
+        m.charge(70)
+    }
+    let camera_dx = CAMERA_DX.read(mut m)
+    let camera_dy = CAMERA_DY.read(mut m)
+    let new_camera_dx = camera_dx | camera_dy
+    m.flags_move(new_camera_dx)
+    m.cpu.d[0].set_long(new_camera_dx)
+    m.charge(112 + 126)
+    if new_camera_dx != 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    m.sync(0x00FD64)?
+    let gameplay_shared_counter_1 = GAMEPLAY_SHARED_COUNTER_1.read(mut m)
+    let scene_id = SCENE_ID.read(mut m)
+    let scaled_scene_id = scene_id.wrapping_sub(0x28).to_u16() << 1
+    let at_a2 = RECORD_BY_SCENE_ID_00FBAC
+    let entry = at_a2.wrapping_add(sign_extended(scaled_scene_id))
+    let listed = read_word(mut m, entry)
+    let new_listed = listed.wrapping_add(gameplay_shared_counter_1)
+    let at_a2_2 = at_a2.wrapping_add(sign_extended(new_listed))
+    let first_word = read_word(mut m, at_a2_2)
+    m.cpu.d[0].set_long(new_listed.to_u32())
+    m.cpu.d[1].set_word(first_word)
+    m.cpu.a[2].set_long(at_a2_2)
+    m.charge(84 + 84 + 28 + 84 + 56 + 28 + 98 + 28 + 56 + 56)
+    if first_word.to_i16() >= 0 {
+        let at_a1 = m.cpu.a[1].long()
+        level_object.X.write(mut m, at_a1, first_word)
+        let place_02 = at_a2_2.wrapping_add(2)
+        let word_02 = read_word(mut m, place_02)
+        level_object.Y.write(mut m, at_a1, word_02)
+        let gameplay_shared_counter_1_2 = GAMEPLAY_SHARED_COUNTER_1.read(mut m)
+        GAMEPLAY_SHARED_COUNTER_1.write(mut m, gameplay_shared_counter_1_2.wrapping_add(4))
+        m.flags_add(gameplay_shared_counter_1_2, 4)
+        m.charge(56 + 84 + 140 + 112 + 112)
+        return m.rts()
+    }
+    m.flags_add(listed, gameplay_shared_counter_1)
+    m.flags_move(first_word)
+    m.charge(70)
+    m.sync(0x00FD96)?
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.BLINK_MASK.write(mut m, object, 0xB4)
+    write_byte(mut m, LEVEL_EFFECT_PHASE.address, 1)
+    let level_flags = read_byte(mut m, LEVEL_FLAGS.address)
+    write_byte(mut m, LEVEL_FLAGS.address, level_flags | 8)
+    let level_effect_phase_place = LEVEL_EFFECT_PHASE.address + 1
+    write_byte(mut m, level_effect_phase_place, 0)
+    m.cpu.a[2].set_long(SPAWN_RECORDS_00FBAC)
+    m.cpu.a[3].set_long(LEVEL_SCENE_SAVED_PALETTE)
+    m.flags_add(state, 4)
+    m.flags_move(0u8)
+    m.charge(112 + 112 + 112 + 140 + 112 + 84 + 56 + 126)
+    m.call(code.TEXT_SPAWN_ROUTINE_65C_AT_42E8, 0x00FDC0)?
+    let at_a6 = m.cpu.a[6].long()
+    let place_3A = at_a6.wrapping_add(0x3A)
+    write_word(mut m, place_3A, 0xE677)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, 0x9F)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, 0x40)
+    m.flags_move(0x40u16)
+    m.charge(112 + 112 + 112 + 112)
+    m.rts()
+}

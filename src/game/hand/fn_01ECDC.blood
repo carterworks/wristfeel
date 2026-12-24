@@ -1,0 +1,109 @@
+namespace game
+
+priv const ANIMATIONS_01ECDC: u32 = 0x01EF72
+
+pub fn routine_24_slot_2c_bounce(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01ECDC)?
+
+    let player = m.cpu.a[0].long()
+    let state = player_object_layout.STATE.read(mut m, player)
+    player_object_layout.STATE.write(mut m, player, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        m.charge(56)
+        m.sync(0x017E20)?
+        let gameplay_shared_value = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
+        m.flags_move(gameplay_shared_value)
+        m.cpu.d[0].set_word(gameplay_shared_value)
+        m.charge(84)
+        if gameplay_shared_value != 0 {
+            let y = player_object_layout.Y.read(mut m, player)
+            m.flags_cmp(gameplay_shared_value, y)
+            m.charge(56 + 84)
+            if gameplay_shared_value <= y {
+                let level_flag = player_object_layout.LEVEL_FLAG.read(mut m, player)
+                player_object_layout.LEVEL_FLAG.write(mut m, player, level_flag | 1)
+                let level_flag = player_object_layout.LEVEL_FLAG.read(mut m, player)
+                player_object_layout.LEVEL_FLAG.write(mut m, player, level_flag | 2)
+                write_word(mut m, player_object_layout.STATE.of(player), 0x8009)
+                m.flags_move(0x8009u16)
+                m.charge(56 + 140 + 140 + 112 + 70)
+                return player_update_on_ground(mut m)?
+            }
+            m.charge(70)
+        } else {
+            m.charge(70)
+        }
+        let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+        player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xFB)
+        m.cpu.z.set(motion_flags & 4 == 0)
+        m.charge(140 + 126)
+        m.call(code.LEVEL_OBJECT_SLOTS_CLEAR_HANDLERS, 0x017E4C)?
+        let player_2 = m.cpu.a[0].long()
+        let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player_2)
+        player_object_layout.MOTION_FLAGS.write(mut m, player_2, motion_flags | 2)
+        player_object_layout.TERRAIN.write(mut m, player_2, 5)
+        player_object_layout.TERRAIN_HOLD_FRAMES.write(mut m, player_2, 0x28)
+        m.flags_move(0x28u8)
+        m.charge(140 + 112 + 112 + 140)
+        m.call(code.OBJECT_ANIMATION_RESTART, 0x017E64)?
+        object_slot.ANIMATION.write(mut m, m.cpu.a[0].long(), 2)
+        m.flags_move(2u16)
+        m.charge(112 + 126)
+        m.call(code.PLAYER_SPAWN_ROUTINE_B0_PAIR, 0x017E6E)?
+        m.cpu.d[5].set_long(0)
+        m.flags_move(0u32)
+        m.charge(28 + 126)
+        m.call(code.PLAYER_SET_LAUNCH_VELOCITY, 0x017E74)?
+        m.charge(140)
+        m.call(code.PLAYER_PUSH_OUT_OF_FLOOR_AND_CEILING, 0x017E7A)?
+    } else {
+        m.charge(70)
+    }
+    let frame_index = object_slot.FRAME_INDEX.read(mut m, m.cpu.a[0].long())
+    m.flags_cmp(frame_index, 4)
+    m.charge(112)
+    if frame_index > 4 {
+        let pad1_state_place = PAD1_STATE.address + 1
+        let pad1_state_01 = read_byte(mut m, pad1_state_place)
+        m.cpu.d[0].set_byte(pad1_state_01)
+        let pad1_state = m.cpu.d[0].long()
+        m.flags_move(pad1_state_01)
+        m.cpu.z.set(pad1_state & 0x10 == 0)
+        m.charge(56 + 84 + 70)
+        if pad1_state & 0x10 != 0 {
+            m.charge(70 + 84)
+            return m.jump(code.PLAYER_B_PRESS_ACTION, 0x017EC4)
+        }
+        m.charge(56)
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.FALL_WITH_SPEED_CAP, 0x017E92)?
+    m.charge(140)
+    m.call(code.OBJECT_APPLY_LIMITS, 0x017E98)?
+    m.charge(126)
+    m.call(code.PLAYER_TOUCH_FLOOR_OR_CEILING, 0x017E9C)?
+    m.charge(126)
+    m.call(code.PLAYER_PUSH_OUT_OF_WALLS_IN_AIR, 0x017EA0)?
+    m.cpu.a[1].set_long(ANIMATIONS_01ECDC)
+    m.charge(84 + 140)
+    m.call(code.PLAYER_ANIMATION_ID_UPDATE_WITH_TURN, 0x017EAC)?
+    m.charge(140)
+    m.call(code.PALETTE_FADE_UPDATE, 0x017EB2)?
+    let player = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0xFB)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(140)
+    if flags & 4 == 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    player_object_layout.STATE.write(mut m, player, 0)
+    m.flags_move(0u8)
+    m.charge(70 + 112 + 112)
+    m.rts()
+}

@@ -88,6 +88,8 @@ pub struct Subject {
     files: Vec<HandFile>
     /// The original in C.
     translated: str
+    /// Where a run cannot do all that the code allows.
+    impossible: Set<i64>
 }
 
 /// Functions that one program compares, from one place in the list up to another; or why there is no program.
@@ -222,13 +224,12 @@ priv fn build_programs(
     }
 }
 
-/// Returns what the comparison covered.
 priv fn compare_with(
     build: Build,
     directory: str,
     case: str,
     request: Request,
-) -> str needs { std.sys.Process } fails { dev.Failure } {
+) -> Compared needs { std.sys.Process } fails { dev.Failure } {
     let command = std.sys.command("env")
     command.args = [
         "ASAN_OPTIONS=detect_leaks=0:abort_on_error=1",
@@ -249,7 +250,7 @@ priv fn compare_with(
 }
 
 /// Turns the harness's report into what it covered, or into why it failed.
-priv fn judge(output: std.sys.Output) -> str fails { dev.Failure } {
+priv fn judge(output: std.sys.Output) -> Compared fails { dev.Failure } {
     let result = ""
     let details: Vec<str> = []
     for line in "${output.stdout}${output.stderr}".lines() {
@@ -261,6 +262,13 @@ priv fn judge(output: std.sys.Output) -> str fails { dev.Failure } {
     }
     let details = std.text.join(details, "\n")
     if result.is_empty() { fail dev.Failure { message: "stopped with ${output.status}\n$details" } }
+    if field(result, "reason") == "coverage" {
+        let gaps: Set<i64> = []
+        for gap in field(result, "gaps").split(",") {
+            gaps.insert(translator.parse_hex(gap) catch { error => fail failed(move error) })
+        }
+        return Compared { covered: "", details, gaps, impossible: [] }
+    }
     if !(output.status is .Code(0)) || field(result, "status") != "PASS" {
         fail dev.Failure { message: "${field(result, "reason")}\n$details" }
     }
@@ -268,7 +276,8 @@ priv fn judge(output: std.sys.Output) -> str fails { dev.Failure } {
     let edges = "${field(result, "edges")}/${field(result, "edges_total")}"
     let covered = "coverage=$insns edges=$edges rarest_edge=${field(result, "rarest_edge")}"
     let declared = field(result, "declared")
-    "states=${field(result, "valid")} $covered${if declared == "0" { "" } else { " declared_impossible=$declared" }}"
+    let covered = "$covered${if declared == "0" { "" } else { " declared_impossible=$declared" }}"
+    Compared { covered: "states=${field(result, "valid")} $covered", details, gaps: [], impossible: [] }
 }
 
 priv fn field(line: str, name: str) -> str {

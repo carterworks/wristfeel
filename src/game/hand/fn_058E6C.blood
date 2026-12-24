@@ -1,0 +1,102 @@
+namespace game
+
+priv const LISTED_058E6C: u32 = 0x058C26
+
+pub fn level_object_slot_31_spawn_row(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x058E6C)?
+
+    let object = m.cpu.a[0].long()
+    let passed_d7 = m.cpu.d[7].word()
+    let scaled_passed_d7 = passed_d7 << 1
+    let at_a2 = LISTED_058E6C
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let passed_d7_2 = m.cpu.d[7].word()
+    m.flags_add(passed_d7, passed_d7)
+    m.cpu.d[0].set_word(scaled_passed_d7)
+    m.cpu.d[5].set_word(0x43F0)
+    m.cpu.d[6].set_long(0)
+    m.cpu.a[2].set_long(at_a2.wrapping_add(sign_extended(scaled_passed_d7)))
+    m.charge(56 + 28 + 28 + 56 + 56 + 28 + 84)
+    if passed_d7_2 == timer_limit {
+        m.cpu.d[5].set_word(0x641B)
+        m.cpu.d[6].set_long(5)
+        m.charge(56 + 56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let passed_d7 = m.cpu.d[7].word()
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, passed_d7)
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS).wrapping_add(2))
+    m.cpu.a[7].set_long(place_before)
+    m.flags_move(passed_d7)
+    m.charge(56 + 56 + 140)
+    m.call(code.TEXT_OBJECT_SPAWN, 0x058E94)?
+    let object = m.cpu.a[0].long()
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_word(mut m, at_a7)
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x5C)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 | 8)
+    let place_05 = at_a6.wrapping_add(5)
+    write_byte(mut m, place_05, 7)
+    let place_18 = at_a6.wrapping_add(0x18)
+    write_word(mut m, place_18, 0)
+    let place_3A = at_a6.wrapping_add(0x3A)
+    write_word(mut m, place_3A, 0xE68D)
+    let place_42 = at_a6.wrapping_add(0x42)
+    write_word(mut m, place_42, 0)
+    m.cpu.d[7].set_word(saved)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(2))
+    m.flags_move(0u16)
+    m.charge(56 + 84 + 140 + 112 + 112 + 112 + 112)
+    m.sync(0x058EB8)?
+    let dividend = saved.to_u32()
+    m.cpu.d[1].set_long(saved.to_u32())
+    m.flags_move(saved)
+    let divide_clocks = 7 * divu_cycles(dividend, 7)
+    let quotient = dividend / 7
+    if quotient <= 0xFFFF {
+        m.cpu.d[1].set_long(quotient | dividend % 7 << 16)
+        m.flags_move(quotient.to_u16())
+        m.refresh_skip(28 + 28 + divide_clocks)
+    } else {
+        m.cpu.v.set(true)
+    }
+    m.charge(28 + 28 + divide_clocks + 28)
+    m.sync(0x058EC0)?
+    let saved_2 = m.cpu.d[1].word()
+    let saved_3 = m.cpu.d[1].long()
+    let swapped = saved_3 << 16 | saved_3 >> 16
+    let multiply_clocks = 7 * mulu_extra_cycles(0x18)
+    let product = swapped.to_u16().to_u32() * 0x18
+    let scaled_saved = saved_2 << 5
+    let new_product = product.to_u16().wrapping_add(0x58)
+    m.cpu.d[1].set_long(product)
+    let new_saved = scaled_saved.wrapping_add(0x40)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, new_product)
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    m.cpu.d[1].set_word(new_product)
+    m.cpu.d[2].set_word(new_saved)
+    m.charge(28 + 28 + 294 + multiply_clocks + 42 + 70 + 56 + 56 + 84 + 84)
+    if saved == timer_limit {
+        m.cpu.d[2].set_word(new_saved.wrapping_sub(4))
+        m.flags_sub(new_saved, 4)
+        m.charge(56 + 28)
+    } else {
+        m.flags_add(scaled_saved, 0x40)
+        m.flags_cmp(saved, timer_limit)
+        m.charge(70)
+    }
+    m.sync(0x058EDE)?
+    let saved = m.cpu.d[2].word()
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, saved)
+    m.cpu.a[3].set_long(m.cpu.a[3].long().wrapping_add(0x10))
+    m.flags_move(saved)
+    m.charge(84 + 112 + 112)
+    m.rts()
+}

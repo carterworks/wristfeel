@@ -1,0 +1,235 @@
+namespace game
+
+priv const LISTED_BY_ANIM_LOOKUP_BYTE: u32 = 0x01C00A
+
+pub fn routine_604_follow_player_then_free(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01BEFC)?
+
+    let player = m.cpu.a[0].long()
+    let routine = read_byte(mut m, player_object_layout.ROUTINE.of(player))
+    write_byte(mut m, player_object_layout.ROUTINE.of(player), routine | 0x80)
+    m.charge(112)
+    if routine & 0x80 == 0 {
+        player_object_layout.COUNTDOWN.write(mut m, player, 0)
+        object_slot.BLINK_MASK.write(mut m, player, 0)
+        m.charge(56 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    let blink_mask = read_byte(mut m, object_slot.BLINK_MASK.of(player))
+    write_byte(mut m, object_slot.BLINK_MASK.of(player), blink_mask.wrapping_add(1))
+    let level_flag = player_object_layout.LEVEL_FLAG.read(mut m, PLAYER_OBJECT)
+    m.flags_add(blink_mask, 1)
+    m.cpu.z.set(level_flag & 1 == 0)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(56 + 112 + 112)
+    if level_flag & 1 == 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let anim_lookup_byte = player_object_layout.ANIM_LOOKUP_BYTE.read(mut m, PLAYER_OBJECT)
+    m.flags_move(anim_lookup_byte)
+    m.cpu.d[0].set_long(anim_lookup_byte.to_u32())
+    m.charge(70 + 28 + 84)
+    if anim_lookup_byte == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x01BF28)?
+    let wide_anim_lookup_byte = anim_lookup_byte.wrapping_sub(1).to_u16()
+    let scaled_anim_lookup_byte = wide_anim_lookup_byte << 3
+    let at_a2 = LISTED_BY_ANIM_LOOKUP_BYTE
+    let at_a2_2 = at_a2.wrapping_add(sign_extended(scaled_anim_lookup_byte))
+    let first_byte = read_byte(mut m, at_a2_2)
+    m.cpu.d[0].set_long(scaled_anim_lookup_byte.to_u32())
+    let countdown = player_object_layout.COUNTDOWN.read(mut m, player)
+    m.cpu.x.set(wide_anim_lookup_byte >> 13 & 1 != 0)
+    m.cpu.d[0].set_byte(first_byte)
+    m.cpu.d[1].set_byte(countdown)
+    m.cpu.a[2].set_long(at_a2_2)
+    m.charge(28 + 42 + 42 + 84 + 56 + 56 + 84 + 28)
+    if countdown >= first_byte {
+        player_object_layout.ANIM_LOOKUP_BYTE.write(mut m, PLAYER_OBJECT, 1)
+        m.flags_move(1u8)
+        m.charge(84 + 112 + 112)
+        return m.rts()
+    }
+    let place_01 = at_a2_2.wrapping_add(1)
+    let byte_01 = read_byte(mut m, place_01)
+    let blink_mask = read_byte(mut m, object_slot.BLINK_MASK.of(player))
+    m.flags_cmp(byte_01, blink_mask)
+    m.cpu.d[0].set_byte(byte_01)
+    m.charge(70 + 84 + 84)
+    if byte_01 > blink_mask {
+        let place_02 = at_a2_2.wrapping_add(2)
+        let byte_02 = read_byte(mut m, place_02)
+        m.flags_move(byte_02)
+        m.charge(84 + 84)
+        if byte_02 == 0 {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        m.charge(56 + 140)
+        m.call(code.RANDOM_NEXT_B, 0x01BF60)?
+        let player_2 = m.cpu.a[0].long()
+        let new_left_in_d0 = m.cpu.d[0].long() & 1
+        let low_byte_of_left_in_d0 = new_left_in_d0.to_u8()
+        let blink_mask = read_byte(mut m, object_slot.BLINK_MASK.of(player_2))
+        write_byte(mut m, object_slot.BLINK_MASK.of(player_2), blink_mask.wrapping_add(low_byte_of_left_in_d0))
+        m.cpu.d[0].set_long(new_left_in_d0)
+        m.flags_add(blink_mask, low_byte_of_left_in_d0)
+        m.charge(112 + 112 + 112)
+        return m.rts()
+    }
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(70 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x01BF76)?
+    let player = m.cpu.a[0].long()
+    if m.cpu.z.is_set() {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    write_byte(mut m, object_slot.BLINK_MASK.of(player), 0)
+    let countdown = player_object_layout.COUNTDOWN.read(mut m, player)
+    player_object_layout.COUNTDOWN.write(mut m, player, countdown.wrapping_add(1))
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0600)
+    let wide_player = player.to_u16()
+    let place_10 = at_a6.wrapping_add(0x10)
+    write_word(mut m, place_10, wide_player)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.flags_add(countdown, 1)
+    m.flags_move(wide_player)
+    m.charge(70 + 56 + 112 + 112 + 84 + 84)
+    m.sync(0x01BF90)?
+    let anim_lookup_byte = player_object_layout.ANIM_LOOKUP_BYTE.read(mut m, PLAYER_OBJECT)
+    let place_39 = at_a6.wrapping_add(0x39)
+    write_byte(mut m, place_39, anim_lookup_byte)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 | 2)
+    let place_16 = at_a6.wrapping_add(0x16)
+    write_byte(mut m, place_16, 7)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x66AE)
+    let place_1C = at_a6.wrapping_add(0x1C)
+    write_word(mut m, place_1C, 0)
+    let place_1E = at_a6.wrapping_add(0x1E)
+    write_word(mut m, place_1E, 0xFF40)
+    let at_a2 = m.cpu.a[2].long()
+    let place_03 = at_a2.wrapping_add(3)
+    let byte_03 = read_byte(mut m, place_03)
+    m.flags_move(byte_03)
+    m.cpu.d[0].set_word(0x66AE)
+    m.charge(140 + 140 + 112 + 56 + 84 + 112 + 112 + 84)
+    if byte_03 == 0 {
+        m.charge(70)
+        m.sync(0x01C072)?
+        let aim_angle = player_object_layout.AIM_ANGLE.read(mut m, PLAYER_OBJECT)
+        let wide_aim_angle = aim_angle.wrapping_add(8).to_u16()
+        let shifted_aim_angle = wide_aim_angle >> 4
+        let low_byte_of_aim_angle = shifted_aim_angle.to_u8()
+        m.cpu.x.set(wide_aim_angle >> 3 & 1 != 0)
+        m.flags_cmp(low_byte_of_aim_angle, 4)
+        m.cpu.d[0].set_long(shifted_aim_angle.to_u32())
+        m.cpu.d[1].set_long(0)
+        m.cpu.d[2].set_long(0)
+        m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+        m.charge(56 + 28 + 28 + 28 + 84 + 28 + 42 + 56 + 56)
+        if low_byte_of_aim_angle == 4 {
+            let flags = object_slot.FLAGS.read(mut m, PLAYER_OBJECT)
+            m.cpu.z.set(flags & 0x80 == 0)
+            m.charge(56 + 112)
+            if flags & 0x80 == 0 {
+                m.charge(70)
+                return routine_604_place_from_list(mut m)?
+            }
+            m.cpu.d[0].set_byte(0x10)
+            m.flags_move(0x10u8)
+            m.charge(56 + 56 + 70)
+            return routine_604_place_from_list(mut m)?
+        }
+        let low_byte_of_aim_angle = shifted_aim_angle.to_u8()
+        m.flags_cmp(low_byte_of_aim_angle, 0x0C)
+        m.charge(70 + 56)
+        if low_byte_of_aim_angle != 0x0C {
+            m.charge(70)
+            return routine_604_place_from_list(mut m)?
+        }
+        let flags = object_slot.FLAGS.read(mut m, PLAYER_OBJECT)
+        m.cpu.z.set(flags & 0x80 == 0)
+        m.charge(56 + 112)
+        if flags & 0x80 == 0 {
+            m.charge(70)
+            return routine_604_place_from_list(mut m)?
+        }
+        m.cpu.d[0].set_byte(0x11)
+        m.flags_move(0x11u8)
+        m.charge(56 + 56)
+        return routine_604_place_from_list(mut m)?
+    }
+    m.charge(84)
+    m.sync(0x01BFBE)?
+    let place_04 = at_a2.wrapping_add(4)
+    let byte_04 = read_byte(mut m, place_04)
+    let extended_byte = byte_04.to_i8().to_u16()
+    let flags = object_slot.FLAGS.read(mut m, PLAYER_OBJECT)
+    m.cpu.d[1].set_word(extended_byte)
+    m.charge(84 + 28 + 112)
+    if flags & 0x80 != 0 {
+        m.cpu.d[1].set_word(negated(extended_byte))
+        m.flags_sub(0u16, extended_byte)
+        m.charge(56 + 28)
+    } else {
+        m.flags_move(extended_byte)
+        m.cpu.z.set(flags & 0x80 == 0)
+        m.charge(70)
+    }
+    m.sync(0x01BFCE)?
+    let place_05 = at_a2.wrapping_add(5)
+    let byte_05 = read_byte(mut m, place_05)
+    let extended_byte = byte_05.to_i8().to_u16()
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    let new_byte = m.cpu.d[1].word().wrapping_add(x)
+    let y = player_object_layout.Y.read(mut m, PLAYER_OBJECT)
+    let new_byte_2 = extended_byte.wrapping_add(y)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, new_byte)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, new_byte_2)
+    let place_06 = at_a2.wrapping_add(6)
+    let byte_06 = read_byte(mut m, place_06)
+    m.flags_add(extended_byte, y)
+    m.flags_move(byte_06)
+    m.cpu.d[1].set_word(new_byte)
+    m.cpu.d[2].set_word(new_byte_2)
+    m.charge(84 + 28 + 84 + 84 + 84 + 84 + 84)
+    if byte_06 != 0 {
+        m.charge(56 + 140)
+        m.call(code.RANDOM_NEXT_B, 0x01BFF0)?
+        let new_left_in_d0 = m.cpu.d[0].word() & 0x0F
+        let new_left_in_d0_3 = new_left_in_d0.wrapping_sub(7)
+        let place_20 = m.cpu.a[6].long().wrapping_add(0x20)
+        let word_20 = read_word(mut m, place_20)
+        write_word(mut m, place_20, word_20.wrapping_add(new_left_in_d0_3))
+        m.cpu.d[0].set_word(new_left_in_d0_3)
+        m.flags_add(word_20, new_left_in_d0_3)
+        m.charge(56 + 28 + 112)
+    } else {
+        m.charge(70)
+    }
+    let place_07 = m.cpu.a[2].long().wrapping_add(7)
+    let byte_07 = read_byte(mut m, place_07)
+    m.flags_move(byte_07)
+    m.charge(84)
+    if byte_07 == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let place_39 = m.cpu.a[1].long().wrapping_add(0x39)
+    write_byte(mut m, place_39, 1)
+    m.flags_move(1u8)
+    m.charge(84 + 112 + 112)
+    m.rts()
+}

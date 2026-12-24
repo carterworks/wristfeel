@@ -47,6 +47,13 @@ priv fn field(size: u8, name: str, base: str) -> Access {
 
 priv fn Writer.at_address(mut writer: Writer, address: u32, size: u8) -> Access {
     let address = address & 0xFF_FFFF
+    if writer.places.port(address) is .Some(name) {
+        return Access {
+            read: Value { text: "$name.read_${part(size)}(mut m)", size, is_fixed: false },
+            write: "$name.write_${part(size)}(mut m, ",
+            hint: hint_of(name),
+        }
+    }
     if address < RAM_START {
         if writer.places.rom(address.to_i64()) is .Some(name) { return raw(size, name, hint_of(name)) }
         let table = Value { text: writer.constant("DATA", address), size: 4 }
@@ -77,6 +84,7 @@ priv fn Writer.at_offset(mut writer: Writer, register: u8, offset: i32, size: u8
     let base = writer.base(register)
     if writer.places.address_of(base) is .Some(start) {
         let address = start + offset.to_u32()
+        if compare.is_port(start) { return writer.at_address(address, size) }
         let is_inside = if writer.places.ram(writer.scope, address, .Some(size)) is .At(Address { name, .. }) {
             name == base
         } else {
@@ -107,6 +115,40 @@ priv fn Writer.index(mut writer: Writer, operand: translator.EA) -> Value {
 
 /// The place that `operand` names, which moves the register that it steps through.
 pub fn Writer.access(mut writer: Writer, operand: translator.EA, size: u8) -> Access fails { dev.Failure } {
+    let is_port = if writer.ports.get_view(writer.address) is .Some(ports) { ports.contains(operand) } else { false }
+    if operand.mode is .Absw | .Absl && is_port && writer.places.port(operand.value & 0xFF_FFFF).is_none() {
+        let address = translator.hex06(operand.value.to_i64() & 0xFF_FFFF)
+        fail dev.Failure { message: "add a name for the port $address to db/names/ports.txt" }
+    }
+    if !is_port || operand.mode is .Absw | .Absl { return writer.place(operand, size)? }
+    if operand.mode is .Ind | .Disp {
+        let base = writer.base(operand.reg)
+        if writer.places.address_of(base) is .Some(start) {
+            return writer.at_address(start.wrapping_add(operand.disp.to_u32()), size)
+        }
+        if operand.mode == .Ind || operand.disp == 0 { return port(size, base) }
+        let base = writer.pointer(operand.reg)
+        let place = Value { text: "$base.wrapping_add(${number_text(operand.disp.to_u32())})", size: 4 }
+        return port(size, writer.bind("port", place).text)
+    }
+    let access = writer.place(operand, size)?
+    Access {
+        read: Value { text: access.read.text.replace("read_", "read_port_"), ..access.read },
+        write: access.write.replace("write_", "write_port_"),
+        hint: "answer",
+    }
+}
+
+/// A port whose address is in a register.
+priv fn port(size: u8, address: str) -> Access {
+    Access {
+        read: Value { text: "read_port_${part(size)}(mut m, $address)", size, is_fixed: false },
+        write: "write_port_${part(size)}(mut m, $address, ",
+        hint: "answer",
+    }
+}
+
+priv fn Writer.place(mut writer: Writer, operand: translator.EA, size: u8) -> Access fails { dev.Failure } {
     match operand.mode {
         .Absw | .Absl | .Pcdisp => writer.at_address(operand.value, size),
         .Ind => writer.at_offset(operand.reg, 0, size),
@@ -167,6 +209,7 @@ pub fn Writer.address_value(mut writer: Writer, number: u32, hint: str) -> Value
         if offset != 0 { text.push(".wrapping_add(${number_text(offset)})") }
         return Value { text, size: 4 }
     }
+    if writer.places.port(address) is .Some(name) { return Value { text: "$name.address", size: 4 } }
     if number < ROM_DATA_START || number >= writer.rom_size { return Value.of_number(number, 4) }
     Value { text: writer.places.rom(number.to_i64()) ?? writer.constant(hint, number), size: 4 }
 }

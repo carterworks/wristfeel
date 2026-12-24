@@ -1,0 +1,90 @@
+namespace game
+
+pub fn player_swing_check_floor(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x018CBE)?
+
+    let player = m.cpu.a[0].long()
+    let place_4A = player.wrapping_add(0x4A)
+    let word_4A = read_word(mut m, place_4A)
+    let at_a2 = sign_extended(word_4A)
+    let place_34 = at_a2.wrapping_add(0x34)
+    let byte_34 = read_byte(mut m, place_34)
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(84 + 112)
+    if byte_34 & 4 == 0 {
+        let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+        m.cpu.z.set(motion_flags & 2 == 0)
+        m.charge(70 + 112)
+        if motion_flags & 2 == 0 {
+            m.charge(56 + 112)
+            return m.rts()
+        }
+        m.charge(70 + 126)
+        m.call(code.PLAYER_SWING_ATTACH, 0x018D40)?
+        m.charge(84)
+        return player_swing_probe_floor(mut m)?
+    }
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.cpu.z.set(motion_flags & 2 == 0)
+    m.charge(84 + 112)
+    if motion_flags & 2 != 0 {
+        m.charge(70 + 126)
+        m.call(code.PLAYER_SWING_ATTACH, 0x018D2C)?
+        m.charge(84)
+        return player_swing_probe_floor(mut m)?
+    }
+    let status = player_object_layout.STATUS.read(mut m, player)
+    m.charge(84 + 112)
+    if status & 2 == 0 {
+        let place_1E = at_a2.wrapping_add(0x1E)
+        let word_1E = read_word(mut m, place_1E)
+        m.flags_move(word_1E)
+        m.charge(70 + 84)
+        if word_1E.to_i16() >= 0 {
+            m.charge(56 + 112)
+            return m.rts()
+        }
+        player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags | 2)
+        m.cpu.z.set(motion_flags & 2 == 0)
+        m.charge(70 + 140 + 126)
+        m.call(code.PLAYER_SWING_POSE, 0x018CFE)?
+        m.charge(112)
+        return m.rts()
+    }
+    let next = player_object_layout.NEXT.read(mut m, player)
+    m.flags_move(next)
+    m.charge(56 + 84)
+    if next == 0 {
+        player_object_layout.STATUS.write(mut m, player, status & 0xFD)
+        m.cpu.z.set(status & 2 == 0)
+        m.charge(56 + 140 + 112)
+        return m.rts()
+    }
+    m.charge(70 + 140)
+    m.call(code.OBJECT_HOTSPOT_UPDATE, 0x018D06)?
+    let player = m.cpu.a[0].long()
+    let next = player_object_layout.NEXT.read(mut m, player)
+    let place_4A = player.wrapping_add(0x4A)
+    let word_4A = read_word(mut m, place_4A)
+    let at_a1 = sign_extended(next)
+    let velocity_x = read_long(mut m, object_slot.VELOCITY_X.of(at_a1))
+    let at_a2 = sign_extended(word_4A)
+    let place_1C = at_a2.wrapping_add(0x1C)
+    write_long(mut m, place_1C, velocity_x)
+    m.refresh_skip(84 + 84 + 112 + 112 + 56)
+    m.push(player)
+    m.cpu.d[0].set_long(velocity_x)
+    m.cpu.a[0].set_long(at_a2)
+    m.cpu.a[1].set_long(at_a1)
+    m.cpu.a[2].set_long(at_a2)
+    m.flags_move(velocity_x)
+    m.charge(84 + 84 + 112 + 112 + 56 + 56 + 28 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x018D22)?
+    m.refresh_skip(56)
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_long(mut m, at_a7)
+    m.cpu.a[0].set_long(saved)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(4))
+    m.charge(56 + 84 + 112)
+    m.rts()
+}

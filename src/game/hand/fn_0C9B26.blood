@@ -1,0 +1,65 @@
+namespace game
+
+pub fn sound_psg_write_frequency(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9B26)?
+
+    let at_a5 = m.cpu.a[5].long()
+    let pitch = sound_channel.PITCH.read(mut m, at_a5)
+    m.flags_move(pitch)
+    m.cpu.d[6].set_word(pitch)
+    m.charge(84)
+    if pitch.to_i16() < 0 {
+        let flags = sound_channel.FLAGS.read(mut m, at_a5)
+        sound_channel.FLAGS.write(mut m, at_a5, flags | 2)
+        m.cpu.z.set(flags & 2 == 0)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+    let flags = sound_channel.FLAGS.read(mut m, at_a5)
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(70 + 84)
+    if flags & 2 != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(56 + 84)
+    if flags & 4 != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 126)
+    m.call(code.SOUND_FM_COMPUTE_PITCH, 0x0C9B48)?
+    let channel_register = sound_channel.CHANNEL_REGISTER.read(mut m, m.cpu.a[5].long())
+    m.cpu.d[0].set_byte(channel_register)
+    m.charge(84 + 56)
+    if channel_register == 0xE0 {
+        m.cpu.d[0].set_byte(0xC0)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    let left_in_d6 = m.cpu.d[6].word()
+    let new_low_byte_of_left_in_d6 = left_in_d6.to_u8() & 0x0F
+    m.cpu.d[1].set_word(left_in_d6)
+    let new_value = m.cpu.d[0].byte() | new_low_byte_of_left_in_d6
+    let left_in_d6 = m.cpu.d[6].word()
+    let shifted_left_in_d6 = left_in_d6 >> 4
+    let new_low_byte_of_left_in_d6_2 = shifted_left_in_d6.to_u8() & 0x3F
+    m.cpu.d[6].set_word(shifted_left_in_d6)
+    m.cpu.d[0].set_byte(new_value)
+    m.cpu.d[1].set_byte(new_low_byte_of_left_in_d6)
+    m.cpu.d[6].set_byte(new_low_byte_of_left_in_d6_2)
+    m.cpu.x.set(left_in_d6 >> 3 & 1 != 0)
+    m.flags_move(new_low_byte_of_left_in_d6_2)
+    m.charge(28 + 56 + 28 + 42 + 56 + 56)
+    m.sync(0x0C9B64)?
+    PSG.write_byte(mut m, new_value)
+    m.flags_move(new_value)
+    m.charge(112)
+    m.sync(0x0C9B6A)?
+    PSG.write_byte(mut m, new_low_byte_of_left_in_d6_2)
+    m.flags_move(new_low_byte_of_left_in_d6_2)
+    m.charge(112 + 112)
+    m.rts()
+}

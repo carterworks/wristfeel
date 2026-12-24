@@ -1,0 +1,110 @@
+namespace game
+
+pub fn routine_250_dive_move_and_touch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x04C092)?
+    let place_4C = short_address(PLAYER_OBJECT).wrapping_add(0x4C)
+    let word_4C = read_word(mut m, place_4C)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.cpu.a[2].set_long(sign_extended(word_4C))
+    m.charge(56 + 84 + 140)
+    m.call(code.OBJECT_SIZE_BOXES_OVERLAP, 0x04C0A0)?
+    let object = m.cpu.a[0].long()
+    let left_in_d5 = m.cpu.d[5].word()
+    m.charge(28)
+    if left_in_d5 != 0 {
+        let slot_column = level_object.SLOT_COLUMN.read(mut m, object)
+        m.charge(70 + 112)
+        if slot_column == 2 {
+            let place_16 = m.cpu.a[2].long().wrapping_add(0x16)
+            write_byte(mut m, place_16, 0x38)
+            m.charge(56 + 112 + 70)
+        } else {
+            let at_a2 = m.cpu.a[2].long()
+            let place_16 = at_a2.wrapping_add(0x16)
+            let byte_16 = read_byte(mut m, place_16)
+            let new_byte = byte_16 & 0x7F
+            m.cpu.d[0].set_long(new_byte.to_u32())
+            m.charge(70 + 28 + 84 + 56)
+            if new_byte != 0x24 {
+                let place_16 = at_a2.wrapping_add(0x16)
+                write_byte(mut m, place_16, 0x2C)
+                level_object.STATE.write(mut m, object, 0x14)
+                object_slot.VELOCITY_Y.write(mut m, object, 0)
+                m.flags_move(0u16)
+                m.charge(84 + 112 + 112 + 112 + 84)
+                return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04C0DC)
+            }
+            m.charge(70)
+        }
+        level_object.STATE.write(mut m, object, 0x14)
+        object_slot.VELOCITY_Y.write(mut m, object, 0)
+        m.flags_move(0u16)
+        m.charge(112 + 112 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04C0DC)
+    }
+    let object_03f0_done_flag = read_byte(mut m, OBJECT_03F0_DONE_FLAG.address)
+    m.charge(84 + 84 + 84)
+    if object_03f0_done_flag != 0 {
+        m.flags_move(object_03f0_done_flag)
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04C12C)
+    }
+    m.refresh_skip(28 + 84 + 84 + 84 + 56 + 112)
+    let position_x = object_slot.POSITION_X.read(mut m, object)
+    let position_y = object_slot.POSITION_Y.read(mut m, object)
+    m.refresh_skip(28 + 84 + 84 + 84 + 56 + 112 + 112 + 112)
+    m.push(position_y)
+    m.push(position_x)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    m.cpu.d[1].set_long(position_x)
+    let scaled_velocity_x = velocity_x << 2
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    m.cpu.d[2].set_long(position_y)
+    let scaled_velocity_y = velocity_y << 2
+    m.cpu.d[1].set_word(scaled_velocity_x)
+    m.cpu.d[2].set_word(scaled_velocity_y)
+    m.flags_move(scaled_velocity_y)
+    m.cpu.c.set(velocity_y >> 14 & 1 != 0)
+    m.cpu.v.set(scaled_velocity_y.to_i16() >> 2 != velocity_y.to_i16())
+    m.cpu.x.set(velocity_y >> 14 & 1 != 0)
+    m.charge(56 + 112 + 112 + 112 + 56 + 84 + 42 + 28 + 84 + 42 + 28)
+    m.sync(0x04C0FE)?
+    let scaled_velocity_x_2 = scaled_velocity_x.to_i16().to_u32() << 8
+    let position_x = object_slot.POSITION_X.read(mut m, object)
+    object_slot.POSITION_X.write(mut m, object, position_x.wrapping_add(scaled_velocity_x_2))
+    let scaled_velocity_y_2 = scaled_velocity_y.wrapping_add(0x01E0).to_i16().to_u32() << 8
+    let position_y = object_slot.POSITION_Y.read(mut m, object)
+    object_slot.POSITION_Y.write(mut m, object, position_y.wrapping_add(scaled_velocity_y_2))
+    m.cpu.d[1].set_long(scaled_velocity_x_2)
+    m.cpu.d[2].set_long(scaled_velocity_y_2)
+    m.flags_add(position_y, scaled_velocity_y_2)
+    m.charge(56 + 28 + 56 + 112 + 168 + 28 + 56 + 112 + 168 + 140)
+    m.call(code.OBJECT_SIZE_BOXES_OVERLAP, 0x04C118)?
+    let object = m.cpu.a[0].long()
+    let left_in_d5 = m.cpu.d[5].word()
+    m.flags_move(left_in_d5)
+    m.charge(28)
+    if left_in_d5 != 0 {
+        let place_16 = m.cpu.a[2].long().wrapping_add(0x16)
+        write_byte(mut m, place_16, 0x24)
+        m.flags_move(0x24u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x04C122)?
+    m.refresh_skip(112)
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_long(mut m, at_a7)
+    let next = at_a7.wrapping_add(4)
+    let saved_2 = read_long(mut m, next)
+    m.refresh_skip(112 + 84 + 112)
+    object_slot.POSITION_X.write(mut m, object, saved)
+    object_slot.POSITION_Y.write(mut m, object, saved_2)
+    m.cpu.d[1].set_long(saved)
+    m.cpu.d[2].set_long(saved_2)
+    m.cpu.a[7].set_long(next.wrapping_add(4))
+    m.charge(112 + 84 + 112 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04C12C)
+}

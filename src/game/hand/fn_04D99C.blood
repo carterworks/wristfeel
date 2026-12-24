@@ -1,0 +1,49 @@
+namespace game
+
+pub fn hud_object_reset_and_spawn(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04D99C)?
+
+    let object = m.cpu.a[0].long()
+    HUD_TILE_COORD.write(mut m, 0)
+    HUD_TILE_COLUMN.write(mut m, 2)
+    HUD_TILE_ROW.write(mut m, 0)
+    RAMP_SCROLL_BASE_SPEED.write(mut m, 0)
+    RAMP_SCROLL_SHIFT.write(mut m, 2)
+    HUD_TILE_ROW_SHADOW.write(mut m, 0)
+    HUD_ROW_PENDING.write(mut m, 0)
+    m.flags_move(0u16)
+    m.charge(112 + 112 + 112 + 112 + 112 + 112 + 112)
+    m.sync(0x04D9C6)?
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.TIMER_LIMIT.write(mut m, object, 0xFFFF)
+    object_slot.COUNTDOWN_RELOAD.write(mut m, object, 0)
+    let scene_act = SCENE_ACT.read(mut m)
+    m.flags_add(state, 4)
+    m.flags_move(scene_act)
+    m.charge(112 + 112 + 112 + 84)
+    if scene_act == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    level_object.STATE.write(mut m, object, 0x10)
+    m.cpu.a[1].set_long(short_address(object_list_heads_layout.OBJECT_LIST.of(OBJECT_LIST_HEADS)))
+    m.flags_move(0x10u8)
+    m.charge(56 + 112 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x04D9EC)?
+    SWING_ARM_TIP_X.write(mut m, m.cpu.a[6].word())
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0678)
+    let place_16 = at_a6.wrapping_add(0x16)
+    write_byte(mut m, place_16, 0x1C)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, 0xA0)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, 0xA8)
+    let left_in_a0 = m.cpu.a[0].word()
+    let place_3A = at_a6.wrapping_add(0x3A)
+    write_word(mut m, place_3A, left_in_a0)
+    m.flags_move(left_in_a0)
+    m.charge(84 + 84 + 112 + 112 + 112 + 84 + 112)
+    m.rts()
+}

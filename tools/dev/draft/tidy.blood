@@ -89,6 +89,10 @@ pub fn tidy(mut lines: Vec<Line>) {
         at -= 1
         let local = local_of(lines[at]) ?? continue
         let (first, count) = uses(lines, at, local.name)
+        if count == 0 && is_port_read(local.value) {
+            lines[at].text = "let _ = ${local.value}"
+            continue
+        }
         if count == 0 {
             let _ = try lines.remove(at)
             continue

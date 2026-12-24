@@ -36,6 +36,8 @@ pub fn flags_set(insn: translator.Insn) -> u8 {
         .Movea | .Lea | .Adda | .Suba | .Movem | .Exg | .Nop | .Pea | .Link | .Unlk | .Scc => 0,
         .Bra | .Bcc | .Dbcc | .Jmp | .Jsr | .Bsr | .Rts => 0,
         .Btst | .Bset | .Bclr | .Bchg => Z,
+        .MoveFromSr | .MoveUsp => 0,
+        .MoveToSr => ALL_FLAGS,
         .Add | .Addi | .Addq | .Sub | .Subi | .Subq if dev.verify.has_mode(insn.dst, .Areg) => 0,
         .Add | .Addi | .Addq | .Sub | .Subi | .Subq | .Neg | .Lsr | .Lsl | .Asr | .Asl => ALL_FLAGS,
         _ => NZVC,
@@ -43,11 +45,13 @@ pub fn flags_set(insn: translator.Insn) -> u8 {
 }
 
 /// Whether anything may look at the flags once this has run.
-priv fn shows_flags(insn: translator.Insn) -> bool { insn.flow is .Call | .Callind | .Ret | .Jumpind }
+priv fn shows_flags(insn: translator.Insn) -> bool {
+    insn.flow is .Call | .Callind | .Ret | .Rte | .Jumpind || insn.op is .MoveFromSr | .OriSr | .AndiSr | .EoriSr
+}
 
 priv fn Area.leaves(area: Area, address: i64) -> bool {
     let insn = area.leaf.insn(address)
-    let goes_on = !(insn.flow is .Jump | .Ret | .Jumpind)
+    let goes_on = !(insn.flow is .Jump | .Ret | .Rte | .Jumpind)
     if goes_on && !area.leaf.contains(insn.next_addr()) { return true }
     if insn.flow is .Jump | .Cond { !area.leaf.contains(insn.masked_target() ?? 0) } else { false }
 }
@@ -99,7 +103,7 @@ priv fn Area.find_live(mut area: Area) {
 }
 
 pub fn Area.next(area: Area, address: i64) -> Vec<i64> {
-    if area.tails.contains(address) || area.leaf.insn(address).flow is .Jumpind | .Ret { return [] }
+    if area.tails.contains(address) || area.leaf.insn(address).flow is .Jumpind | .Ret | .Rte { return [] }
     [to for to in area.leaf.successors(address) if !area.is_impossible(address, to)]
 }
 

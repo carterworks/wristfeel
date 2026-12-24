@@ -1,0 +1,21 @@
+namespace game
+
+priv const ANIMATIONS_032A0E: u32 = 0x032A62
+
+pub fn routine_550_bounce_off_floor(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, negated(velocity_y))
+    m.cpu.d[0].set_byte(0x8A)
+    m.flags_sub(0u16, velocity_y)
+    m.flags_move(0x8Au8)
+    m.charge(112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x032A1C)?
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x032A22)?
+    m.cpu.a[1].set_long(ANIMATIONS_032A0E)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x032A2E)?
+    m.charge(70)
+    routine_550_animate_and_draw(mut m)?
+}

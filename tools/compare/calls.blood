@@ -2,8 +2,10 @@
 /// and time, and then finds the same results, in which anything that a callee may change can have changed.
 namespace compare
 
-/// How many calls of a run have results of their own; more get the same again.
+/// How many calls of a run have results of their own; more get the same again. A function that reaches ports has fewer,
+/// because what it reads there comes after them.
 priv const MOST_RESULTS: u32 = 0x400
+priv const MOST_BESIDE_PORTS: u32 = 0x400 - 2 * PORT_RESULTS / RESULT_SIZE
 /// Each has D0-D7 and A0-A6, then the two below.
 priv const RESULT_SIZE: u32 = 64
 /// A bit for each register that takes its value from the result.
@@ -23,9 +25,15 @@ priv const WILD_SHARE: u64 = 4
 pub const IS_SYNC: u32 = 0
 pub const IS_CALL: u32 = 1
 pub const IS_RETURN: u32 = 2
+pub const IS_PORT: u32 = 3
+pub const IS_INTERRUPT: u32 = 4
+pub const IS_STATUS: u32 = 5
 
 /// Where the result of the next call is.
-pub fn Machine.next_result(m: Machine) -> u32 { m.runs[m.side].calls % MOST_RESULTS * RESULT_SIZE }
+pub fn Machine.next_result(m: Machine) -> u32 {
+    let has_ports = !m.tables.port_reads.is_empty() || !m.tables.port_writes.is_empty()
+    m.runs[m.side].calls % (if has_ports { MOST_BESIDE_PORTS } else { MOST_RESULTS }) * RESULT_SIZE
+}
 
 priv fn Machine.draw_result(mut m: Machine, offset: u32) {
     let random = Random.new(m.seed, m.token, 0xCA11_0000 | offset.to_u64())
@@ -47,7 +55,7 @@ priv fn Machine.draw_result(mut m: Machine, offset: u32) {
 
 /// Reads a part of the result, and records that for the original.
 priv fn Machine.result(mut m: Machine, offset: u32, size: u8) -> u32 {
-    if m.side == ORIGINAL { m.trace.read(RESULTS | offset & 0xFFFF, size, m.at) }
+    if m.side == ORIGINAL { m.trace.read(behind_ram(offset), size, m.at) }
     m.start.ram.get(offset, size)
 }
 

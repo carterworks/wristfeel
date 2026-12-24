@@ -1,0 +1,46 @@
+namespace game
+
+pub fn sound_stop_fm_effect(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C93A8)?
+
+    let at_a5 = m.cpu.a[6].long().wrapping_add(0x038A)
+    let flags = sound_channel.FLAGS.read(mut m, at_a5)
+    m.flags_move(flags)
+    m.cpu.a[5].set_long(at_a5)
+    m.charge(56 + 56)
+    if flags.to_i8() >= 0 {
+        m.charge(70)
+        return sound_stop_channel_if_active(mut m)?
+    }
+    sound_channel.FLAGS.write(mut m, at_a5, flags & 0x7F)
+    let flags = sound_channel.FLAGS.read(mut m, at_a5)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(56 + 112 + 84)
+    if flags & 4 != 0 {
+        m.charge(70)
+        return sound_stop_channel_if_active(mut m)?
+    }
+    m.charge(56 + 126)
+    m.call(code.SOUND_KEY_OFF_CHANNEL, 0x0C93BE)?
+    let at_a6 = m.cpu.a[6].long()
+    let at_a5 = at_a6.wrapping_add(0x014E)
+    let flags = sound_channel.FLAGS.read(mut m, at_a5)
+    sound_channel.FLAGS.write(mut m, at_a5, flags & 0xFB)
+    let flags = sound_channel.FLAGS.read(mut m, at_a5)
+    sound_channel.FLAGS.write(mut m, at_a5, flags | 2)
+    let flags = sound_channel.FLAGS.read(mut m, at_a5)
+    m.cpu.a[5].set_long(at_a5)
+    m.charge(56 + 112 + 112 + 56)
+    if flags.to_i8() >= 0 {
+        m.charge(70)
+        return sound_stop_channel_if_active(mut m)?
+    }
+    let instrument_table = sound_state_layout.INSTRUMENT_TABLE.read(mut m, at_a6)
+    let instrument = sound_channel.INSTRUMENT.read(mut m, at_a5)
+    m.cpu.d[0].set_byte(instrument)
+    m.cpu.a[1].set_long(instrument_table)
+    m.flags_move(instrument)
+    m.charge(56 + 112 + 84 + 126)
+    m.call(code.SOUND_LOAD_INSTRUMENT, 0x0C93DA)?
+    sound_stop_channel_if_active(mut m)?
+}

@@ -1,0 +1,96 @@
+namespace game
+
+priv const LISTED_BY_INDEX_0441FA: u32 = 0x04428C
+
+pub fn routine_1c0_spawn_eleven(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0441FA)?
+
+    m.cpu.d[5].set_word(0x0A)
+    m.cpu.d[6].set_word(2)
+    m.flags_move(2u16)
+    m.charge(56 + 56)
+    while true {
+        m.sync(0x044202)?
+        m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+        m.charge(56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x04420C)?
+        if m.cpu.z.is_set() {
+            m.charge(70)
+            break
+        }
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, 0x01EC)
+        let place_08 = at_a6.wrapping_add(8)
+        write_long(mut m, place_08, 0x1F9BD2)
+        let place_0E = at_a6.wrapping_add(0x0E)
+        write_word(mut m, place_0E, 0x04F4)
+        let place_0D = at_a6.wrapping_add(0x0D)
+        write_byte(mut m, place_0D, 0)
+        let place_1E = at_a6.wrapping_add(0x1E)
+        write_word(mut m, place_1E, 0xFF60)
+        let left_in_d5 = m.cpu.d[5].word()
+        let place_30 = at_a6.wrapping_add(0x30)
+        write_word(mut m, place_30, left_in_d5)
+        let left_in_d5 = m.cpu.d[5].word()
+        m.cpu.d[5].set_word(left_in_d5.wrapping_add(3))
+        m.flags_add(left_in_d5, 3)
+        m.charge(56 + 84 + 168 + 112 + 112 + 112 + 84 + 28 + 140)
+        m.call(code.RANDOM_NEXT_B, 0x044238)?
+        let object = m.cpu.a[0].long()
+        let left_in_d0 = m.cpu.d[0].word()
+        let left_in_d0_2 = m.cpu.d[0].word()
+        let new_left_in_d0 = m.cpu.d[0].word() & 0xFF
+        let new_left_in_d0_2 = new_left_in_d0.wrapping_sub(0x7F)
+        let at_a6 = m.cpu.a[6].long()
+        let place_1C = at_a6.wrapping_add(0x1C)
+        write_word(mut m, place_1C, new_left_in_d0_2)
+        let new_left_in_d0 = left_in_d0 & 0x3F
+        let new_left_in_d0_4 = new_left_in_d0.wrapping_sub(0x1F)
+        let position_x = object_slot.POSITION_X.read(mut m, object)
+        let place_20 = at_a6.wrapping_add(0x20)
+        write_long(mut m, place_20, position_x)
+        let place_20 = at_a6.wrapping_add(0x20)
+        let word_20 = read_word(mut m, place_20)
+        write_word(mut m, place_20, word_20.wrapping_add(new_left_in_d0_4))
+        let y = level_object.Y.read(mut m, object)
+        let place_24 = at_a6.wrapping_add(0x24)
+        write_word(mut m, place_24, y)
+        let new_left_in_d0 = new_left_in_d0_4 & 0x0F
+        m.cpu.d[0].set_word(new_left_in_d0_2)
+        m.cpu.d[1].set_word(new_left_in_d0)
+        m.cpu.d[2].set_word(left_in_d0_2)
+        m.flags_add(word_20, new_left_in_d0_4)
+        m.flags_move(new_left_in_d0)
+        m.charge(28 + 28 + 56 + 56 + 84 + 56 + 56 + 196 + 112 + 140 + 56)
+        m.sync(0x044264)?
+        let new_left_in_d0_6 = new_left_in_d0.wrapping_add(0x0F)
+        let place_24 = at_a6.wrapping_add(0x24)
+        let word_24 = read_word(mut m, place_24)
+        write_word(mut m, place_24, word_24.wrapping_sub(new_left_in_d0_6))
+        let new_left_in_d0 = left_in_d0_2 & 7
+        let scaled_left_in_d0 = new_left_in_d0 << 1
+        let at_a2 = LISTED_BY_INDEX_0441FA.wrapping_add(sign_extended(scaled_left_in_d0))
+        let first_byte = read_byte(mut m, at_a2)
+        let place_06 = at_a6.wrapping_add(6)
+        write_word(mut m, place_06, first_byte.to_u16())
+        let place_01 = at_a2.wrapping_add(1)
+        let byte_01 = read_byte(mut m, place_01)
+        let place_05 = at_a6.wrapping_add(5)
+        write_byte(mut m, place_05, byte_01)
+        let remaining = m.cpu.d[6].word().wrapping_sub(1)
+        m.flags_add(new_left_in_d0, new_left_in_d0)
+        m.flags_move(byte_01)
+        m.cpu.d[1].set_word(new_left_in_d0_6)
+        m.cpu.d[2].set_long(first_byte.to_u32())
+        m.cpu.d[6].set_word(remaining)
+        m.cpu.a[2].set_long(at_a2)
+        m.charge(56 + 112 + 56 + 28 + 84 + 28 + 84 + 84 + 140)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

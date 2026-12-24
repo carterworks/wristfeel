@@ -101,9 +101,12 @@ priv fn Checker.prepare(checker: Checker, entry: i64) -> Subject needs { std.sys
     let states = "$HAND_WRITTEN/${files[0].stem()}.states.txt"
     let has_states = std.sys.Fs.exists(states) catch { error => fail dev.system.failed(error) }
     let by_hand = if has_states { states_by_hand(dev.system.read_text(states)?)? } else { [] }
-    let case = original.case(checker.code, function, judged.numbers, stops_in(files)?, by_hand, checker.request.seed)?
+    let case = original.case(
+        checker.code, function, checker.checkable.ports, judged.numbers, stops_in(files)?, by_hand,
+        checker.request.seed,
+    )?
     dev.system.write_text(checker.case_file(entry), std.json.encode(case))?
-    Subject { entry, name, files, translated: rules.translated }
+    Subject { entry, name, files, translated: rules.translated, impossible: impossible_in(case) }
 }
 
 priv fn Checker.case_file(checker: Checker, entry: i64) -> str {
@@ -116,7 +119,7 @@ priv fn Checker.compare(
     entry: i64,
     group: Group,
     build: Build,
-) -> str needs { std.sys.Process } fails { dev.Failure } {
+) -> Compared needs { std.sys.Process } fails { dev.Failure } {
     if group.problem is .Some(message) { fail dev.Failure { message: message.clone() } }
     compare_with(build, group.directory, checker.case_file(entry), checker.request)?
 }
@@ -148,22 +151,39 @@ pub fn run(arguments: Vec<str>) needs { std.sys.Host, std.tasks.Tasks } fails { 
     let work = std.sys.Fs.resolve(WORK) catch { error => fail dev.system.failed(error) }
     let names = dev.names.text()?
     let numbers = numbers_by_name(names)
-    let checkable = Checkable.new(code, original.rom.len())
+    let checkable = original.checkable(code)
     let checker = Checker { original, code, checkable, files, numbers, work, request }
     let functions = checker.request.functions.clone()
+    let done: Map<i64, Result<Compared, dev.Failure>> = []
+    checker.compare_all(functions, names, mut done)?
+    checker.compare_all(checker.helpers(done), names, mut done)?
+    let failed: u64 = 0
+    for entry in functions { if !checker.report(entry, checker.judged(entry, done)) { failed += 1 } }
+    if failed > 0 { fail dev.Failure { message: "$failed of ${functions.len()} functions failed" } }
+    dev.system.print("PASS: verify functions=${functions.len()}\n")?
+}
+
+/// Compares the functions in both ways, and adds to `done` what that showed.
+priv fn Checker.compare_all(
+    checker: Checker,
+    functions: Vec<i64>,
+    names: str,
+    mut done: Map<i64, Result<Compared, dev.Failure>>,
+) needs { std.sys.Host, std.tasks.Tasks } fails { dev.Failure } {
     let jobs = dev.parallel.jobs()
     let prepared = std.tasks.for_n_bounded(functions.len(), jobs) { index => try checker.prepare(functions[index]) }
     let subjects: Vec<Subject> = []
     prepared.reverse()
-    for index in 0..functions.len() {
+    for entry in functions {
         let .Some(result) = prepared.try_pop() else { break }
         match result {
             .Ok(subject) => subjects.push(subject),
             .Err(failure) => {
-                let _ = checker.report(functions[index], .Err(failure))
+                done.insert(entry, .Err(failure))
             }
         }
     }
+    if subjects.is_empty() { return }
     let groups = std.sys.Fs.with_lock(BUILD_LOCK, .Exclusive) {
         let harness = build_harness(checker.work)?
         build_groups(subjects, names, checker.work, harness)?
@@ -177,12 +197,12 @@ pub fn run(arguments: Vec<str>) needs { std.sys.Host, std.tasks.Tasks } fails { 
         try checker.compare(subjects[subject].entry, group, BUILDS[index % BUILDS.len()])
     }
     compared.reverse()
-    let failed = functions.len()
-    for Subject { entry, .. } in subjects {
+    for Subject { entry, impossible, .. } in subjects {
         let .Some(first) = compared.try_pop() else { break }
         let .Some(second) = compared.try_pop() else { break }
-        if checker.report(entry, if second is .Err(_) && first is .Ok(_) { second } else { first }) { failed -= 1 }
+        done.insert(entry, match if second is .Err(_) && first is .Ok(_) { second } else { first } {
+            .Ok(compared) => .Ok(Compared { impossible: impossible.clone(), ..compared }),
+            .Err(failure) => .Err(failure),
+        })
     }
-    if failed > 0 { fail dev.Failure { message: "$failed of ${functions.len()} functions failed" } }
-    dev.system.print("PASS: verify functions=${functions.len()}\n")?
 }

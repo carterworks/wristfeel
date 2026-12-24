@@ -1,0 +1,15 @@
+namespace game
+
+pub fn level_scene_font_dispatch_slot_22_load_font_below_logo(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0569BA)?
+
+    write_byte(mut m, SPAWN_SOURCE_OBJECT.address, 1)
+    m.cpu.d[1].set_word(0x03F0)
+    m.cpu.d[2].set_word(0x0780)
+    m.cpu.d[3].set_word(0x041B)
+    m.flags_move(0x041Bu16)
+    m.charge(112 + 56 + 56 + 56 + 140)
+    m.call(code.FONT_LOAD, 0x0569D2)?
+    m.charge(112)
+    m.rts()
+}

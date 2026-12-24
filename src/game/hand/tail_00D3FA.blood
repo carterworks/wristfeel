@@ -1,0 +1,21 @@
+namespace game
+
+pub fn vint_scene_3_redraw_hud(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    HINT_PALETTE_PENDING.write(mut m, 0)
+    SURFACE_SCREEN_LINE.write(mut m, 0xFF)
+    VIEW_HEIGHT.write(mut m, 0xFF)
+    m.cpu.d[0].set_word(0xFF)
+    let value = m.cpu.d[0].word()
+    let new_value = value.wrapping_add(0x8A00)
+    m.cpu.d[0].set_word(new_value)
+    m.flags_add(value, 0x8A00)
+    m.charge(56 + 112 + 84 + 84 + 56)
+    m.sync(0x00D410)?
+    VDP_CONTROL.write_word(mut m, new_value)
+    m.flags_move(new_value)
+    m.charge(112 + 140)
+    m.call(code.HUD_REDRAW, 0x00D41C)?
+    m.charge(140)
+    m.call(code.READ_PADS, 0x00D422)?
+    m.jump(code.VINT_UPLOAD_SPRITE_TABLE, 0x00D41C)
+}

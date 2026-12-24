@@ -1,0 +1,214 @@
+namespace game
+
+priv const FIRST_BYTE_BY_PITCH_0C88E0: u32 = 0x0C83E2
+priv const SWAPPED_BY_FIRST_BYTE_0C88E0: u32 = 0x0CC100
+
+pub fn sound_pcm_play_note(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(126)
+    m.call(code.SOUND_SET_NOTE_DURATION, 0x0C88E4)?
+    let left_in_a4 = m.cpu.a[4].long()
+    let at_a5 = m.cpu.a[5].long()
+    sound_channel.SEQUENCE_POINTER.write(mut m, at_a5, left_in_a4)
+    let pitch = read_byte(mut m, sound_channel.PITCH.of(at_a5))
+    m.flags_cmp(pitch, 0x80)
+    m.cpu.d[0].set_long(pitch.to_u32())
+    m.charge(112 + 28 + 84 + 56)
+    if pitch == 0x80 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(84)
+    m.sync(0x0C88F6)?
+    let new_pitch = pitch & 0x7F
+    let scaled_pitch = new_pitch.wrapping_sub(1).to_u16() << 1
+    let scaled_pitch_2 = scaled_pitch << 1
+    let at_a0 = FIRST_BYTE_BY_PITCH_0C88E0
+    let at_a0_2 = at_a0.wrapping_add(sign_extended(scaled_pitch_2))
+    let place_02 = at_a0_2.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    let place_01 = at_a0_2.wrapping_add(1)
+    let byte_01 = read_byte(mut m, place_01)
+    let first_byte = read_byte(mut m, at_a0_2)
+    m.cpu.d[0].set_long(scaled_pitch_2.to_u32())
+    m.cpu.d[4].set_byte(byte_02)
+    m.cpu.d[5].set_byte(byte_01)
+    m.cpu.d[6].set_byte(first_byte)
+    m.cpu.a[0].set_long(at_a0_2)
+    m.charge(56 + 56 + 28 + 28 + 28 + 56 + 84 + 84 + 56)
+    if first_byte.to_i8() < 0 {
+        let place_16 = at_a5.wrapping_add(0x16)
+        write_byte(mut m, place_16, 0)
+        let place_1D = at_a5.wrapping_add(0x1D)
+        write_byte(mut m, place_1D, 0)
+        write_byte(mut m, sound_channel.VIBRATO_ACCUMULATOR.of(at_a5), 0)
+        sound_channel.VIBRATO_STEP.write(mut m, at_a5, 0)
+        m.flags_add(scaled_pitch, scaled_pitch)
+        m.flags_move(0u8)
+        m.charge(84 + 112 + 112 + 112 + 112 + 70)
+    } else {
+        let scaled_first_byte = first_byte.wrapping_sub(1).to_u16() << 3
+        let scaled_first_byte_4 = scaled_first_byte << 1
+        m.cpu.d[0].set_long(scaled_first_byte_4.to_u32())
+        m.cpu.d[6].set_byte(0x80)
+        m.cpu.a[0].set_long(SWAPPED_BY_FIRST_BYTE_0C88E0)
+        m.flags_add(scaled_first_byte, scaled_first_byte)
+        m.charge(70 + 28 + 28 + 56 + 84 + 28 + 28 + 28 + 28 + 28)
+        m.sync(0x0C8948)?
+        let at_a0 = SWAPPED_BY_FIRST_BYTE_0C88E0
+        let at_a0_3 = at_a0.wrapping_add(sign_extended(scaled_first_byte_4))
+        let item = read_long(mut m, at_a0_3)
+        let swapped = item << 16 | item >> 16
+        let rotated = swapped << 1 | swapped >> 31
+        let low_byte_of_rotated = rotated.to_u8()
+        m.cpu.d[1].set_long(rotated)
+        let place_16 = at_a5.wrapping_add(0x16)
+        write_byte(mut m, place_16, low_byte_of_rotated | 0x80)
+        let new_item = item.to_u16() | 0x8000
+        m.cpu.d[0].set_long(item)
+        sound_channel.VIBRATO_DELAY.write(mut m, at_a5, new_item.to_u8())
+        let shifted_item = new_item >> 8
+        let low_byte_of_item = shifted_item.to_u8()
+        let place_17 = at_a5.wrapping_add(0x17)
+        write_byte(mut m, place_17, low_byte_of_item)
+        let extended_item = negated(new_item).to_i16().to_u32()
+        let at_a0 = at_a0_3.wrapping_add(4)
+        let item = read_long(mut m, at_a0)
+        m.flags_sub(0u16, new_item)
+        m.flags_cmp(extended_item, item)
+        m.cpu.d[0].set_long(extended_item)
+        m.cpu.d[1].set_long(item)
+        m.cpu.a[0].set_long(at_a0.wrapping_add(4))
+        m.charge(56 + 84 + 28 + 28 + 56 + 14 + 56 + 84 + 56 + 28 + 84 + 42 + 112 + 84 + 28 + 28 + 84 + 42)
+        if extended_item >= item {
+            let wide_item = item.to_u16()
+            m.cpu.d[0].set_word(wide_item)
+            m.flags_move(wide_item)
+            m.charge(56 + 28)
+        } else {
+            m.charge(70)
+        }
+        m.sync(0x0C8976)?
+        let new_item = item.wrapping_sub(m.cpu.d[0].long())
+        sound_channel.VIBRATO_DELTA.write(mut m, at_a5, m.cpu.d[0].byte())
+        let shifted_item = m.cpu.d[0].word() >> 8
+        sound_channel.VIBRATO_SPEED.write(mut m, at_a5, shifted_item.to_u8())
+        let place_1D = at_a5.wrapping_add(0x1D)
+        write_byte(mut m, place_1D, new_item.to_u8())
+        let shifted_item_3 = new_item >> 8
+        write_byte(mut m, sound_channel.VIBRATO_ACCUMULATOR.of(at_a5), shifted_item_3.to_u8())
+        let wide_item = shifted_item_3.to_u16()
+        let shifted_item_4 = wide_item >> 8
+        m.cpu.d[1].set_long(shifted_item_3)
+        let low_byte_of_item = shifted_item_4.to_u8()
+        sound_channel.VIBRATO_STEP.write(mut m, at_a5, low_byte_of_item)
+        m.cpu.d[0].set_word(shifted_item)
+        m.cpu.d[1].set_word(shifted_item_4)
+        m.cpu.x.set(wide_item >> 7 & 1 != 0)
+        m.flags_move(low_byte_of_item)
+        m.charge(56 + 84 + 42 + 112 + 84 + 84 + 56 + 112 + 84 + 42 + 112 + 84)
+    }
+    m.sync(0x0C8992)?
+    let channel_register = sound_channel.CHANNEL_REGISTER.read(mut m, at_a5)
+    m.cpu.z.set(channel_register & 1 == 0)
+    m.cpu.a[0].set_long(Z80_RAM.address)
+    m.cpu.a[1].set_long(Z80_SAMPLE_REQUEST.address)
+    m.charge(84 + 84 + 112)
+    if channel_register & 1 != 0 {
+        let at_a1 = Z80_SAMPLE_REQUEST.address
+        m.cpu.a[1].set_long(at_a1.wrapping_sub(0x0A))
+        m.charge(84 + 84)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.Z80_BUS_WAIT, 0x0C89B0)?
+    m.sync(0x0C89B0)?
+    let at_a0 = m.cpu.a[0].long()
+    let at_a1 = m.cpu.a[1].long()
+    let answer = read_port_byte(mut m, at_a1)
+    let left_in_d5 = m.cpu.d[5].byte()
+    m.flags_cmp(left_in_d5, answer)
+    m.charge(84)
+    if left_in_d5 < answer {
+        m.charge(70)
+        m.sync(0x0C89F6)?
+        Z80_BUS_CONTROL.write_word(mut m, 0)
+        m.flags_move(0u16)
+        m.charge(140 + 112)
+        return m.rts()
+    }
+    m.charge(84)
+    m.sync(0x0C89B8)?
+    let port = at_a0.wrapping_add(0x1FFE)
+    write_port_byte(mut m, port, 0x80)
+    m.flags_move(0x80u8)
+    m.charge(112)
+    m.sync(0x0C89BE)?
+    let left_in_d6 = m.cpu.d[6].byte()
+    let port = at_a1.wrapping_add(1)
+    write_port_byte(mut m, port, left_in_d6)
+    m.flags_move(left_in_d6)
+    m.charge(84)
+    m.sync(0x0C89C2)?
+    let left_in_d5 = m.cpu.d[5].byte()
+    write_port_byte(mut m, at_a1, left_in_d5)
+    m.flags_move(left_in_d5)
+    m.charge(84)
+    m.sync(0x0C89C6)?
+    let at_a5 = m.cpu.a[5].long()
+    let place_16 = at_a5.wrapping_add(0x16)
+    let byte_16 = read_byte(mut m, place_16)
+    let port = at_a1.wrapping_add(2)
+    write_port_byte(mut m, port, byte_16)
+    m.flags_move(byte_16)
+    m.charge(140)
+    m.sync(0x0C89CC)?
+    let vibrato_delay = sound_channel.VIBRATO_DELAY.read(mut m, at_a5)
+    let port = at_a1.wrapping_add(4)
+    write_port_byte(mut m, port, vibrato_delay)
+    m.flags_move(vibrato_delay)
+    m.charge(140)
+    m.sync(0x0C89D2)?
+    let place_17 = at_a5.wrapping_add(0x17)
+    let byte_17 = read_byte(mut m, place_17)
+    let port = at_a1.wrapping_add(3)
+    write_port_byte(mut m, port, byte_17)
+    m.flags_move(byte_17)
+    m.charge(140)
+    m.sync(0x0C89D8)?
+    let vibrato_delta = sound_channel.VIBRATO_DELTA.read(mut m, at_a5)
+    let port = at_a1.wrapping_add(6)
+    write_port_byte(mut m, port, vibrato_delta)
+    m.flags_move(vibrato_delta)
+    m.charge(140)
+    m.sync(0x0C89DE)?
+    let vibrato_speed = sound_channel.VIBRATO_SPEED.read(mut m, at_a5)
+    let port = at_a1.wrapping_add(5)
+    write_port_byte(mut m, port, vibrato_speed)
+    m.flags_move(vibrato_speed)
+    m.charge(140)
+    m.sync(0x0C89E4)?
+    let place_1D = at_a5.wrapping_add(0x1D)
+    let byte_1D = read_byte(mut m, place_1D)
+    let port = at_a1.wrapping_add(9)
+    write_port_byte(mut m, port, byte_1D)
+    m.flags_move(byte_1D)
+    m.charge(140)
+    m.sync(0x0C89EA)?
+    let vibrato_accumulator = read_byte(mut m, sound_channel.VIBRATO_ACCUMULATOR.of(at_a5))
+    let port = at_a1.wrapping_add(8)
+    write_port_byte(mut m, port, vibrato_accumulator)
+    m.flags_move(vibrato_accumulator)
+    m.charge(140)
+    m.sync(0x0C89F0)?
+    let vibrato_step = sound_channel.VIBRATO_STEP.read(mut m, at_a5)
+    let port = at_a1.wrapping_add(7)
+    write_port_byte(mut m, port, vibrato_step)
+    m.flags_move(vibrato_step)
+    m.charge(140)
+    m.sync(0x0C89F6)?
+    Z80_BUS_CONTROL.write_word(mut m, 0)
+    m.flags_move(0u16)
+    m.charge(140 + 112)
+    m.rts()
+}

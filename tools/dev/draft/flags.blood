@@ -117,6 +117,18 @@ pub fn Flags.written(mut flags: Flags, live: u8) -> Vec<str> {
 
 priv fn equality(is_equal: bool) -> str { if is_equal { "==" } else { "!=" } }
 
+/// Whether the 68000's condition number `condition` holds, when only numbers decide that.
+pub fn Flags.decided(flags: Flags, condition: u8) -> Option<bool> {
+    if flags.bit.is_some() { return .None }
+    let (left, right, size) = match flags.main {
+        .Result(result) => (result.number?, 0u32, result.size),
+        .Compare { left, right } | .Difference { left, right, .. } => (left.number?, right.number?, left.size),
+        _ => return .None,
+    }
+    let set = dev.verify.Flags.of_difference(right, left, bits_of(size))
+    .Some(set.meet(condition))
+}
+
 /// What a branch on the 68000's condition number `condition` asks, in terms of values. None if no value tells.
 pub fn Flags.question(flags: Flags, condition: u8) -> Option<str> {
     let holds = condition & 1 == 1
@@ -193,4 +205,15 @@ priv fn answer(kind: u8, holds: bool) -> Option<str> {
         1 => .Some("!m.cpu.c.is_set() && !m.cpu.z.is_set()"),
         _ => .None,
     }
+}
+
+test "numbers alone decide a branch" {
+    let flags = Flags {}
+    flags.set(.Result(Value.of_number(0, 2)))
+    assert flags.decided(7) == .Some(true) && flags.decided(6) == .Some(false)
+    flags.set(.Compare { left: Value.of_number(0xFFFF, 2), right: Value.of_number(1, 2) })
+    // Less than, which reads the first as -1; lower, which does not.
+    assert flags.decided(13) == .Some(true) && flags.decided(5) == .Some(false)
+    flags.set(.Compare { left: Value { text: "speed", size: 2 }, right: Value.of_number(1, 2) })
+    assert flags.decided(13).is_none() && flags.question(13) == .Some("speed.to_i16() < 1")
 }

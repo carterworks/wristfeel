@@ -1,0 +1,73 @@
+namespace game
+
+pub fn scene_3_moving_state_08_choose_effect_bytes(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x045F2A)?
+
+    let object_03f0_hits_left = OBJECT_03F0_HITS_LEFT.read(mut m)
+    m.flags_move(object_03f0_hits_left)
+    m.charge(70 + 84)
+    if object_03f0_hits_left != 0 {
+        EFFECT_STEP_BYTES.write(mut m, 0)
+        m.flags_move(0u32)
+        m.charge(84 + 168)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x045F6E)?
+    EFFECT_STEP_BYTES.write(mut m, 0x0303_0300)
+    let first_byte = read_byte(mut m, FRAME_STEP_CONTROLLER_OBJECT.address)
+    m.flags_move(first_byte)
+    m.cpu.a[1].set_long(short_address(FRAME_STEP_CONTROLLER_OBJECT.address))
+    m.charge(56 + 168 + 56)
+    if first_byte == 0 {
+        m.charge(56 + 126)
+        m.call(code.SCENE_3_SPAWN_LISTED_OBJECT, 0x045F82)?
+        if !m.cpu.z.is_set() {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        let at_a1 = m.cpu.a[1].long()
+        write_byte(mut m, at_a1, 1)
+        let place_17 = m.cpu.a[6].long().wrapping_add(0x17)
+        write_byte(mut m, place_17, 0)
+        m.flags_move(0u8)
+        m.charge(56 + 84 + 112 + 112)
+        return m.rts()
+    }
+    let pending = effect_step_bytes_layout.PENDING.read(mut m, FRAME_STEP_CONTROLLER_OBJECT.address)
+    m.flags_move(pending)
+    m.charge(70 + 84)
+    if pending == 0 {
+        m.charge(56 + 126)
+        m.call(code.SCENE_3_SPAWN_LISTED_OBJECT, 0x045F9A)?
+        if !m.cpu.z.is_set() {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        let place_17 = m.cpu.a[6].long().wrapping_add(0x17)
+        write_byte(mut m, place_17, 1)
+        effect_step_bytes_layout.PENDING.write(mut m, m.cpu.a[1].long(), 1)
+        m.flags_move(1u8)
+        m.charge(56 + 112 + 112 + 112)
+        return m.rts()
+    }
+    let side_part_right_object = read_byte(mut m, SIDE_PART_RIGHT_OBJECT.address)
+    m.flags_move(side_part_right_object)
+    m.charge(70 + 84)
+    if side_part_right_object != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 126)
+    m.call(code.SCENE_3_SPAWN_LISTED_OBJECT, 0x045FB4)?
+    if !m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    object_slot.FLAGS.write(mut m, m.cpu.a[1].long(), 1)
+    let place_17 = m.cpu.a[6].long().wrapping_add(0x17)
+    write_byte(mut m, place_17, 2)
+    m.flags_move(2u8)
+    m.charge(56 + 112 + 112 + 112)
+    m.rts()
+}

@@ -1,0 +1,44 @@
+namespace game
+
+pub fn routine_17c_fire(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, m.cpu.a[0].long())
+    m.flags_move(timer_limit)
+    m.charge(84)
+    if timer_limit != 0 {
+        m.charge(70)
+        return routine_17c_return_to_wait(mut m)?
+    }
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x047D9A)?
+    let object = m.cpu.a[0].long()
+    if m.cpu.z.is_set() {
+        m.charge(70)
+        return routine_17c_return_to_wait(mut m)?
+    }
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0178)
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, x)
+    let place_2C = at_a6.wrapping_add(0x2C)
+    write_word(mut m, place_2C, x)
+    let place_2E = at_a6.wrapping_add(0x2E)
+    write_word(mut m, place_2E, x)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, y)
+    let place_30 = at_a6.wrapping_add(0x30)
+    write_word(mut m, place_30, y)
+    let place_32 = at_a6.wrapping_add(0x32)
+    write_word(mut m, place_32, y)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let place_1A = at_a6.wrapping_add(0x1A)
+    write_byte(mut m, place_1A, substate)
+    object_slot.TIMER_LIMIT.write(mut m, object, 1)
+    m.cpu.d[0].set_word(x)
+    m.cpu.d[1].set_word(y)
+    m.flags_move(1u16)
+    m.charge(56 + 84 + 84 + 84 + 84 + 84 + 84 + 84 + 84 + 84 + 140 + 112)
+    routine_17c_return_to_wait(mut m)?
+}

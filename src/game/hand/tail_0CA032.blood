@@ -1,0 +1,54 @@
+namespace game
+
+pub fn sound_channel_end_restore_fm(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let new_passed_d0 = m.cpu.d[0].byte().wrapping_sub(2)
+    let at_a0 = m.cpu.a[0].long()
+    m.cpu.d[0].set_byte(new_passed_d0 << 1)
+    let entry = at_a0.wrapping_add(sign_extended(m.cpu.d[0].word()))
+    let listed = read_word(mut m, entry)
+    let value = sign_extended(listed).wrapping_add(m.cpu.a[6].long())
+    let flags = sound_channel.FLAGS.read(mut m, value)
+    m.flags_add(new_passed_d0, new_passed_d0)
+    m.cpu.a[5].set_long(value)
+    m.charge(28 + 28 + 98 + 56 + 56)
+    if flags.to_i8() < 0 {
+        let instrument_table = sound_state_layout.INSTRUMENT_TABLE.read(mut m, m.cpu.a[6].long())
+        sound_channel.FLAGS.write(mut m, value, flags & 0xFB)
+        let flags = sound_channel.FLAGS.read(mut m, value)
+        sound_channel.FLAGS.write(mut m, value, flags | 2)
+        let instrument = sound_channel.INSTRUMENT.read(mut m, value)
+        m.cpu.d[0].set_byte(instrument)
+        m.cpu.a[1].set_long(instrument_table)
+        m.flags_move(instrument)
+        m.charge(56 + 112 + 112 + 112 + 84 + 126)
+        m.call(code.SOUND_LOAD_INSTRUMENT, 0x0CA054)?
+    } else {
+        m.charge(70)
+    }
+    let left_in_a3 = m.cpu.a[3].long()
+    let channel_register = sound_channel.CHANNEL_REGISTER.read(mut m, left_in_a3)
+    m.flags_cmp(channel_register, 2)
+    m.cpu.a[5].set_long(left_in_a3)
+    m.charge(28 + 112)
+    if channel_register != 2 {
+        m.cpu.a[7].set_long(m.cpu.a[7].long().wrapping_add(8))
+        m.charge(70 + 56 + 112)
+        return m.rts()
+    }
+    let channel3_mode = sound_state_layout.CHANNEL3_MODE.read(mut m, m.cpu.a[6].long())
+    m.flags_move(channel3_mode)
+    m.charge(56 + 84)
+    if channel3_mode != 0 {
+        m.cpu.a[7].set_long(m.cpu.a[7].long().wrapping_add(8))
+        m.charge(70 + 56 + 112)
+        return m.rts()
+    }
+    m.cpu.d[0].set_long(0x27)
+    m.cpu.d[1].set_long(0)
+    m.flags_move(0x27u32)
+    m.charge(56 + 28 + 28 + 126)
+    m.call(code.SOUND_YM_WRITE_PORT_0, 0x0CA06C)?
+    m.cpu.a[7].set_long(m.cpu.a[7].long().wrapping_add(8))
+    m.charge(70 + 56 + 112)
+    m.rts()
+}

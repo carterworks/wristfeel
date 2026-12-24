@@ -1,0 +1,51 @@
+namespace game
+
+pub fn level_block_set_write_cells(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let passed_d1 = m.cpu.d[1].word()
+    let passed_d2 = m.cpu.d[2].word()
+    m.cpu.d[3].set_word(passed_d1)
+    m.cpu.d[4].set_word(passed_d2)
+    m.flags_move(passed_d2)
+    m.charge(28 + 28)
+    m.sync(0x0490B0)?
+    let shifted_passed_d1 = passed_d1 >> 2
+    let new_passed_d1 = shifted_passed_d1 & 0x7C
+    let scaled_passed_d2 = passed_d2 << 4
+    let new_passed_d2 = scaled_passed_d2 & 0x0F00
+    let new_passed_d1_3 = new_passed_d1.wrapping_add(new_passed_d2) | m.cpu.d[0].word()
+    let at_a4 = m.cpu.a[4].long()
+    write_word(mut m, at_a4, new_passed_d1_3)
+    let new_passed_d7 = m.cpu.d[7].word() & 0x01FF
+    let scaled_passed_d7 = new_passed_d7 << 3
+    let at_a3 = m.cpu.a[3].long()
+    let entry = at_a3.wrapping_add(sign_extended(scaled_passed_d7))
+    let listed = read_long(mut m, entry)
+    let at_a4_2 = at_a4.wrapping_add(2)
+    write_long(mut m, at_a4_2, listed ^ 0)
+    let entry = at_a3.wrapping_add(sign_extended(scaled_passed_d7)).wrapping_add(4)
+    let listed = read_long(mut m, entry)
+    let new_listed = listed ^ 0
+    let at_a4 = at_a4_2.wrapping_add(4)
+    write_long(mut m, at_a4, new_listed)
+    m.cpu.d[0].set_long(0)
+    m.cpu.d[3].set_word(new_passed_d1_3)
+    m.cpu.d[4].set_long(new_listed)
+    m.cpu.d[7].set_word(scaled_passed_d7)
+    m.cpu.a[4].set_long(at_a4)
+    m.cpu.x.set(new_passed_d7 >> 13 & 1 != 0)
+    m.flags_move(new_listed)
+    m.charge(42 + 28 + 56 + 42 + 56 + 56 + 28 + 28 + 56 + 56 + 42 + 42 + 28 + 126 + 56 + 84 + 126 + 56 + 84)
+    m.sync(0x0490DA)?
+    m.refresh_skip(56)
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_long(mut m, at_a7)
+    m.cpu.a[1].set_long(saved)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(4))
+    m.charge(56 + 84)
+    m.sync(0x0490DE)?
+    m.charge(140)
+    m.set_status(m.status() & 0xF8FF, 0x0490E2)?
+    m.sync(0x0490E2)?
+    m.charge(112)
+    m.rts()
+}

@@ -1,0 +1,145 @@
+namespace game
+
+priv const LISTED_BY_FRAME_COUNTER_012EE4: u32 = 0x013048
+priv const LISTED_012EE4: u32 = 0x012F88
+
+pub fn spawn_listed_object_at_random(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x012EE4)?
+
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 0x3F
+    let scaled_frame_counter = new_frame_counter << 1
+    let at_a2 = LISTED_BY_FRAME_COUNTER_012EE4
+    let entry = at_a2.wrapping_add(sign_extended(scaled_frame_counter))
+    let listed = read_word(mut m, entry)
+    m.cpu.d[0].set_word(listed)
+    m.cpu.d[1].set_word(scaled_frame_counter)
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(84 + 56 + 28 + 84 + 98)
+    if listed.to_i16() < 0 {
+        let random_value = read_word(mut m, RANDOM_VALUE.address)
+        let new_random_value = random_value & 0x1F
+        m.cpu.d[0].set_word(new_random_value.wrapping_sub(0x10))
+        m.flags_sub(new_random_value, 0x10)
+        m.charge(56 + 84 + 56 + 56)
+    } else {
+        m.flags_add(new_frame_counter, new_frame_counter)
+        m.charge(70)
+    }
+    let random_value = m.cpu.d[0].word()
+    m.charge(28)
+    if random_value.to_i16() < 0 {
+        m.flags_move(random_value)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let scaled_random_value = m.cpu.d[0].word() << 1
+    let entry = short_address(SCENE_3_PLAYER_TRAIL).wrapping_add(sign_extended(scaled_random_value))
+    let listed_scene_3_player_trail = read_word(mut m, entry)
+    let new_listed_scene_3_player_trail = listed_scene_3_player_trail.wrapping_add(1) & 0xFF01
+    m.cpu.d[0].set_word(scaled_random_value)
+    m.cpu.d[1].set_long(new_listed_scene_3_player_trail.to_u32())
+    m.cpu.a[1].set_long(short_address(SCENE_3_PLAYER_TRAIL))
+    m.flags_add(listed_scene_3_player_trail, 1)
+    m.flags_move(new_listed_scene_3_player_trail)
+    m.charge(56 + 56 + 42 + 14 + 28 + 98 + 28 + 56)
+    m.sync(0x012F1C)?
+    let entry = short_address(SCENE_3_PLAYER_TRAIL).wrapping_add(sign_extended(scaled_random_value))
+    write_word(mut m, entry, new_listed_scene_3_player_trail)
+    let shifted_listed_scene_3_player_trail = new_listed_scene_3_player_trail >> 8
+    let new_listed_scene_3_player_trail_3 = new_listed_scene_3_player_trail & 0x0F
+    let scaled_listed_scene_3_player_trail = shifted_listed_scene_3_player_trail << 6
+    let scaled_listed_scene_3_player_trail_2 = new_listed_scene_3_player_trail_3 << 5
+    let new_listed_scene_3_player_trail = scaled_listed_scene_3_player_trail_2.wrapping_add(scaled_listed_scene_3_player_trail)
+    let at_a1 = LISTED_012EE4
+    let scaled_random_value_2 = scaled_random_value << 2
+    m.cpu.d[0].set_word(scaled_random_value_2.wrapping_add(0xEE00))
+    m.cpu.d[1].set_long(new_listed_scene_3_player_trail.to_u32())
+    m.cpu.d[2].set_word(scaled_listed_scene_3_player_trail)
+    m.cpu.a[1].set_long(at_a1.wrapping_add(new_listed_scene_3_player_trail.to_u32()))
+    m.flags_add(scaled_random_value_2, 0xEE00)
+    m.charge(98 + 28 + 42 + 112 + 56 + 42 + 84 + 42 + 70 + 28 + 84 + 56 + 42 + 28 + 56 + 140)
+    m.call(code.VDP_ADDRESS_COMMAND, 0x012F42)?
+    m.cpu.a[6].set_long(VDP_DATA.address)
+    m.charge(84)
+    m.sync(0x012F48)?
+    let left_in_d0 = m.cpu.d[0].long()
+    VDP_CONTROL.write_long(mut m, left_in_d0)
+    m.flags_move(left_in_d0)
+    m.charge(112)
+    m.sync(0x012F4C)?
+    let at_a1 = m.cpu.a[1].long()
+    let first_long = read_long(mut m, at_a1)
+    VDP_DATA.write_long(mut m, first_long)
+    m.cpu.a[1].set_long(at_a1.wrapping_add(8))
+    m.flags_move(first_long)
+    m.charge(140 + 56)
+    m.sync(0x012F50)?
+    let at_a1_3 = at_a1.wrapping_add(8)
+    let first_long = read_long(mut m, at_a1_3)
+    VDP_DATA.write_long(mut m, first_long)
+    let left_in_d0 = m.cpu.d[0].long()
+    let new_left_in_d0 = left_in_d0.wrapping_add(0x800000)
+    m.cpu.d[0].set_long(new_left_in_d0)
+    m.flags_add(left_in_d0, 0x800000)
+    m.charge(140 + 112)
+    m.sync(0x012F58)?
+    VDP_CONTROL.write_long(mut m, new_left_in_d0)
+    m.cpu.a[1].set_long(at_a1_3.wrapping_sub(4))
+    m.flags_move(new_left_in_d0)
+    m.charge(112 + 56)
+    m.sync(0x012F5E)?
+    let at_a1 = at_a1_3.wrapping_sub(4)
+    let first_long = read_long(mut m, at_a1)
+    VDP_DATA.write_long(mut m, first_long)
+    m.cpu.a[1].set_long(at_a1.wrapping_add(8))
+    m.flags_move(first_long)
+    m.charge(140 + 56)
+    m.sync(0x012F62)?
+    let at_a1_4 = at_a1.wrapping_add(8)
+    let item = read_long(mut m, at_a1_4)
+    VDP_DATA.write_long(mut m, item)
+    let new_left_in_d0_2 = new_left_in_d0.wrapping_add(0x800000)
+    m.cpu.d[0].set_long(new_left_in_d0_2)
+    m.cpu.a[1].set_long(at_a1_4.wrapping_add(4))
+    m.flags_add(new_left_in_d0, 0x800000)
+    m.charge(140 + 112)
+    m.sync(0x012F6A)?
+    VDP_CONTROL.write_long(mut m, new_left_in_d0_2)
+    m.flags_move(new_left_in_d0_2)
+    m.charge(112)
+    m.sync(0x012F6E)?
+    let at_a1 = at_a1_4.wrapping_add(4)
+    let first_long = read_long(mut m, at_a1)
+    VDP_DATA.write_long(mut m, first_long)
+    m.cpu.a[1].set_long(at_a1.wrapping_add(8))
+    m.flags_move(first_long)
+    m.charge(140 + 56)
+    m.sync(0x012F72)?
+    let at_a1_5 = at_a1.wrapping_add(8)
+    let first_long = read_long(mut m, at_a1_5)
+    VDP_DATA.write_long(mut m, first_long)
+    let new_left_in_d0 = new_left_in_d0_2.wrapping_add(0x800000)
+    m.cpu.d[0].set_long(new_left_in_d0)
+    m.flags_add(new_left_in_d0_2, 0x800000)
+    m.charge(140 + 112)
+    m.sync(0x012F7A)?
+    VDP_CONTROL.write_long(mut m, new_left_in_d0)
+    m.cpu.a[1].set_long(at_a1_5.wrapping_sub(4))
+    m.flags_move(new_left_in_d0)
+    m.charge(112 + 56)
+    m.sync(0x012F80)?
+    let at_a1 = at_a1_5.wrapping_sub(4)
+    let first_long = read_long(mut m, at_a1)
+    VDP_DATA.write_long(mut m, first_long)
+    m.cpu.a[1].set_long(at_a1.wrapping_add(8))
+    m.flags_move(first_long)
+    m.charge(140 + 56)
+    m.sync(0x012F84)?
+    let at_a1_6 = at_a1.wrapping_add(8)
+    let first_long = read_long(mut m, at_a1_6)
+    VDP_DATA.write_long(mut m, first_long)
+    m.flags_move(first_long)
+    m.charge(140 + 112)
+    m.rts()
+}

@@ -1,0 +1,76 @@
+namespace game
+
+priv const LIST_FOR_TEXT_RENDER_TO_VRAM_007960: u32 = 0xE638
+
+pub fn level_frame_scene_phase_2c_show_text_until_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x007960)?
+
+    let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+    let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+    let new_low_byte_of_vdp_register_shadow = vdp_register_shadow_02.to_u8() & 0xBF
+    m.cpu.d[0].set_word(vdp_register_shadow_02)
+    m.cpu.d[0].set_byte(new_low_byte_of_vdp_register_shadow)
+    m.cpu.a[6].set_long(VDP_CONTROL.address)
+    m.flags_move(new_low_byte_of_vdp_register_shadow)
+    m.charge(70 + 84 + 84 + 56)
+    m.sync(0x00E5C8)?
+    let low_byte_of_vdp_register_shadow = m.cpu.d[0].word()
+    VDP_CONTROL.write_word(mut m, low_byte_of_vdp_register_shadow)
+    m.flags_move(low_byte_of_vdp_register_shadow)
+    m.charge(56 + 140)
+    m.call(code.VRAM_CLEAR_PLANES, 0x00E5D0)?
+    m.cpu.d[0].set_long(0x10)
+    m.cpu.d[1].set_word(0x2B)
+    m.cpu.d[2].set_long(0x21)
+    m.flags_move(0x2Bu16)
+    m.charge(28 + 28 + 56 + 140)
+    m.call(code.LEVEL_SETUP_NO_OP, 0x00E5DE)?
+    m.cpu.d[0].set_word(0xC71E)
+    m.cpu.d[1].set_word(0x2000)
+    m.cpu.a[1].set_long(LIST_FOR_TEXT_RENDER_TO_VRAM_007960)
+    m.flags_move(0x2000u16)
+    m.charge(56 + 56 + 56 + 140)
+    m.call(code.TEXT_RENDER_TO_VRAM, 0x00E5F0)?
+    let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+    let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+    let new_low_byte_of_vdp_register_shadow = vdp_register_shadow_02.to_u8() | 0x40
+    m.cpu.d[0].set_word(vdp_register_shadow_02)
+    m.cpu.d[0].set_byte(new_low_byte_of_vdp_register_shadow)
+    m.cpu.d[7].set_word(0x0167)
+    m.cpu.a[6].set_long(VDP_CONTROL.address)
+    m.flags_move(new_low_byte_of_vdp_register_shadow)
+    m.charge(56 + 84 + 84 + 56)
+    m.sync(0x00E602)?
+    VDP_CONTROL.write_word(mut m, m.cpu.d[0].word())
+    m.cpu.d[0].set_byte(0x1F)
+    m.flags_move(0x1Fu8)
+    m.charge(56 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x00E60E)?
+    while true {
+        m.sync(0x00E60E)?
+        m.charge(140)
+        m.call(code.SOUND_COMMAND_PUMP, 0x00E614)?
+        let pad1_state_place = PAD1_STATE.address + 1
+        let pad1_state_01 = read_byte(mut m, pad1_state_place)
+        m.cpu.z.set(pad1_state_01 & 0x80 == 0)
+        m.charge(112)
+        if pad1_state_01 & 0x80 != 0 {
+            m.charge(70)
+            break
+        }
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        m.charge(56)
+        if remaining == 0xFFFF {
+            GAME_MODE.write(mut m, 0x50)
+            m.flags_move(0x50u16)
+            m.charge(98 + 112 + 84)
+            return m.jump(code.SCREEN_FADE_OUT, 0x00E626)
+        }
+        m.charge(70)
+    }
+    GAME_MODE.write(mut m, 0x50)
+    m.flags_move(0x50u16)
+    m.charge(112 + 84)
+    m.jump(code.SCREEN_FADE_OUT, 0x00E632)
+}

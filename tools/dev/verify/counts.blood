@@ -48,6 +48,7 @@ pub fn Runs.can_jump(runs: Runs, site: i64, target: u32) -> bool {
 }
 
 priv struct Walk {
+    ports: view Set<i64>
     seen: Map<Moment, Seen>
     work: Vec<Pending>
     runs: Runs
@@ -104,6 +105,8 @@ priv fn Walk.step(mut walk: Walk, leaf: Leaf, counts: Vec<u8>, here: i64, before
     if insn.flow != .Next && !is_call(insn) { return false }
     // A run that faults is not a valid one.
     let result = try machine.run(insn, rom)
+    // What an instruction reads from a port is none of what was written there.
+    if walk.ports.contains(here) { machine.forget_operands(insn) }
     if result.is_ok() { for to in next { walk.go(leaf, here, to, counts, machine) } }
     true
 }
@@ -119,10 +122,11 @@ priv fn Runs.add_jump(mut runs: Runs, site: i64, address: Option<u32>) {
     runs.jumps.insert(site, targets)
 }
 
-/// What can happen in a run, or none when that is not known. At `sync` points an interrupt may change RAM.
-pub fn runs_of(leaf: Leaf, sync: Vec<i64>, rom: [u8]) -> Option<Runs> {
+/// What can happen in a run, or none when that is not known. At `sync` points an interrupt may change RAM, and `ports`
+/// are the instructions that reach a port.
+pub fn runs_of(leaf: Leaf, sync: Vec<i64>, ports: Set<i64>, rom: [u8]) -> Option<Runs> {
     let entered: Vec<u8> = [if one.head == leaf.entry { 0 } else { NOT_ENTERED } for one in leaf.loops]
-    let walk = Walk { seen: [], work: [], runs: Runs { passed: [], jumps: [], ends: [] } }
+    let walk = Walk { ports, seen: [], work: [], runs: Runs { passed: [], jumps: [], ends: [] } }
     walk.work.push(Pending { moment: Moment { address: leaf.entry, counts: entered }, machine: Machine.unknown() })
     let steps: u64 = 0
     while walk.work.try_pop() is .Some(pending) {

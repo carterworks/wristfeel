@@ -1,0 +1,49 @@
+namespace game
+
+pub fn routine_1f0_spawn_routine_1f4_several(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x022D5C)?
+
+    m.cpu.d[4].set_long(1)
+    m.cpu.d[6].set_word(8)
+    m.flags_move(1u32)
+    m.charge(56 + 28)
+    while true {
+        m.sync(0x022D62)?
+        m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+        m.charge(56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x022D6C)?
+        let object = m.cpu.a[0].long()
+        if m.cpu.z.is_set() {
+            m.charge(70)
+            break
+        }
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, 0x01F4)
+        let left_in_d4 = m.cpu.d[4].word()
+        let place_2C = at_a6.wrapping_add(0x2C)
+        write_word(mut m, place_2C, left_in_d4)
+        let x = level_object.X.read(mut m, object)
+        let place_20 = at_a6.wrapping_add(0x20)
+        write_word(mut m, place_20, x)
+        let y = level_object.Y.read(mut m, object)
+        let place_24 = at_a6.wrapping_add(0x24)
+        write_word(mut m, place_24, y)
+        let place_2E = at_a6.wrapping_add(0x2E)
+        write_byte(mut m, place_2E, 1)
+        let place_2F = at_a6.wrapping_add(0x2F)
+        write_byte(mut m, place_2F, 0)
+        let left_in_d4 = m.cpu.d[4].word()
+        let remaining = m.cpu.d[6].word().wrapping_sub(1)
+        m.flags_add(left_in_d4, 1)
+        m.cpu.d[4].set_word(left_in_d4.wrapping_add(1))
+        m.cpu.d[6].set_word(remaining)
+        m.charge(56 + 84 + 84 + 140 + 140 + 112 + 112 + 28)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

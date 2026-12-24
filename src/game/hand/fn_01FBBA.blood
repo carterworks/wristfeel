@@ -1,0 +1,70 @@
+namespace game
+
+pub fn tilemap_find_floor_down(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01FBBA)?
+
+    m.charge(126)
+    m.call(code.TILEMAP_LOOKUP, 0x01FBBE)?
+    let left_in_d0 = m.cpu.d[0].word()
+    m.charge(28)
+    if left_in_d0 != 0 {
+        m.charge(84)
+        if left_in_d0.to_i16() < 0 {
+            m.charge(70)
+            return tilemap_find_floor_down_next_row(mut m)?
+        }
+        let left_in_d0 = m.cpu.d[0].word()
+        m.charge(84 + 56)
+        if left_in_d0 == 0x10 {
+            m.cpu.d[0].set_word(negated(m.cpu.d[0].word()))
+            m.charge(70 + 28)
+            return tilemap_find_floor_down_next_row(mut m)?
+        }
+        let new_left_in_d2 = m.cpu.d[2].word() & 0x0F
+        let new_left_in_d0 = m.cpu.d[0].word().wrapping_add(new_left_in_d2)
+        m.cpu.d[0].set_word(new_left_in_d0)
+        m.cpu.d[3].set_long(0x0Fu16.wrapping_sub(new_left_in_d0).to_u32())
+        m.cpu.d[5].set_word(new_left_in_d2)
+        m.flags_sub(0x0Fu16, new_left_in_d0)
+        m.charge(56 + 28 + 56 + 28 + 28 + 28 + 112)
+        return m.rts()
+    }
+    let new_left_in_d2 = m.cpu.d[2].word() & 0x0F
+    let new_left_in_d2_3 = 0x0Fu16.wrapping_sub(new_left_in_d2)
+    let left_in_d2 = m.cpu.d[2].word()
+    m.refresh_skip(28 + 70 + 28 + 56 + 28 + 28 + 56 + 56)
+    m.push(new_left_in_d2_3.to_u32())
+    m.cpu.d[2].set_word(left_in_d2.wrapping_add(0x10))
+    m.cpu.d[3].set_long(new_left_in_d2_3.to_u32())
+    m.cpu.d[5].set_word(new_left_in_d2)
+    m.flags_add(left_in_d2, 0x10)
+    m.charge(70 + 28 + 56 + 28 + 28 + 56 + 56 + 56 + 126)
+    m.call(code.TILEMAP_LOOKUP, 0x01FC20)?
+    m.refresh_skip(56)
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_long(mut m, at_a7)
+    let left_in_d0 = m.cpu.d[0].word()
+    m.cpu.d[3].set_long(saved)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(4))
+    m.charge(56 + 84 + 28)
+    if left_in_d0 == 0 {
+        let wide_saved = saved.to_u16()
+        m.cpu.d[3].set_word(wide_saved.wrapping_add(0x10))
+        m.flags_add(wide_saved, 0x10)
+        m.charge(70 + 56 + 112)
+        return m.rts()
+    }
+    m.charge(84)
+    if left_in_d0.to_i16() < 0 {
+        m.flags_move(left_in_d0)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let new_left_in_d0 = 0x10u16.wrapping_sub(m.cpu.d[0].word())
+    let wide_saved = saved.to_u16()
+    m.cpu.d[3].set_word(wide_saved.wrapping_add(new_left_in_d0))
+    m.cpu.d[5].set_long(new_left_in_d0.to_u32())
+    m.flags_add(wide_saved, new_left_in_d0)
+    m.charge(56 + 28 + 28 + 28 + 112)
+    m.rts()
+}

@@ -1,0 +1,28 @@
+namespace game
+
+pub fn routine_300_state_04_wait_for_last_hits(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04EA28)?
+
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    m.charge(70 + 112)
+    if contact_countdown.to_i8() <= 1 {
+        level_object.SUBSTATE.write(mut m, object, 0)
+        level_object.STATE.write(mut m, object, 0x0C)
+        m.charge(56 + 70 + 112 + 112)
+        return routine_300_dispatch_last_stand(mut m)?
+    }
+    let velocity_trail_place = VELOCITY_TRAIL + 3
+    let velocity_trail_03 = read_byte(mut m, velocity_trail_place)
+    m.charge(70 + 84)
+    if velocity_trail_03 == 0 {
+        m.flags_move(velocity_trail_03)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    m.flags_add(state, 4)
+    m.charge(56 + 112 + 112)
+    m.rts()
+}

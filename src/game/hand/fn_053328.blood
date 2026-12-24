@@ -1,0 +1,125 @@
+namespace game
+
+priv const LISTED_BY_BYTE: u32 = 0x052D96
+
+pub fn routine_f4_spawn_with_countdown_15(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x053328)?
+
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x053332)?
+    let object = m.cpu.a[0].long()
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let left_in_a6 = m.cpu.a[6].long()
+    m.cpu.d[0].set_word(0x0F)
+    m.cpu.a[2].set_long(object)
+    m.cpu.a[3].set_long(left_in_a6)
+    m.flags_move(0x0Fu16)
+    m.charge(84 + 28 + 28 + 56)
+    while true {
+        m.sync(0x05333E)?
+        let at_a2 = m.cpu.a[2].long()
+        let item = read_long(mut m, at_a2)
+        let at_a3 = m.cpu.a[3].long()
+        write_long(mut m, at_a3, item)
+        let remaining = m.cpu.d[0].word().wrapping_sub(1)
+        m.flags_move(item)
+        m.cpu.d[0].set_word(remaining)
+        m.cpu.a[2].set_long(at_a2.wrapping_add(4))
+        m.cpu.a[3].set_long(at_a3.wrapping_add(4))
+        m.charge(140)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x810C)
+    let place_03 = at_a6.wrapping_add(3)
+    let byte_03 = read_byte(mut m, place_03)
+    let difficulty_level = DIFFICULTY_LEVEL.read(mut m)
+    m.flags_cmp(difficulty_level, 2)
+    m.cpu.d[0].set_long(byte_03.to_u32())
+    m.charge(84 + 28 + 84 + 112)
+    if difficulty_level == 2 {
+        m.cpu.d[0].set_long(2)
+        m.flags_move(2u32)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x053358)?
+    let object = m.cpu.a[0].long()
+    let value = m.cpu.d[0].byte()
+    let place_17 = at_a6.wrapping_add(0x17)
+    write_byte(mut m, place_17, value)
+    let place_17 = at_a6.wrapping_add(0x17)
+    let byte_17 = read_byte(mut m, place_17)
+    m.cpu.d[0].set_byte(byte_17)
+    let byte = m.cpu.d[0].word()
+    let scaled_byte = byte << 4
+    let at_a1 = LISTED_BY_BYTE
+    let at_a1_2 = at_a1.wrapping_add(sign_extended(scaled_byte))
+    let item = read_long(mut m, at_a1_2)
+    let place_08 = at_a6.wrapping_add(8)
+    write_long(mut m, place_08, item)
+    let at_a1 = at_a1_2.wrapping_add(4)
+    let item = read_word(mut m, at_a1)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, item)
+    let at_a1_3 = at_a1.wrapping_add(2)
+    let item = read_word(mut m, at_a1_3)
+    let place_36 = at_a6.wrapping_add(0x36)
+    write_word(mut m, place_36, item)
+    let at_a1 = at_a1_3.wrapping_add(2)
+    let item = read_word(mut m, at_a1)
+    let place_06 = at_a6.wrapping_add(6)
+    write_word(mut m, place_06, item)
+    let at_a1_4 = at_a1.wrapping_add(2)
+    let item = read_byte(mut m, at_a1_4)
+    let place_3E = at_a6.wrapping_add(0x3E)
+    write_byte(mut m, place_3E, item)
+    m.cpu.d[0].set_word(scaled_byte)
+    m.cpu.a[1].set_long(at_a1_4.wrapping_add(1))
+    m.cpu.x.set(byte >> 12 & 1 != 0)
+    m.flags_move(item)
+    m.charge(84 + 84 + 42 + 56 + 84 + 56 + 168 + 112 + 112 + 112 + 112)
+    m.sync(0x05337E)?
+    let at_a1 = at_a1_4.wrapping_add(1)
+    let item = read_byte(mut m, at_a1)
+    let place_03 = at_a6.wrapping_add(3)
+    write_byte(mut m, place_03, item)
+    let at_a1_5 = at_a1.wrapping_add(1)
+    let item = read_byte(mut m, at_a1_5)
+    let place_05 = at_a6.wrapping_add(5)
+    write_byte(mut m, place_05, item)
+    let at_a1 = at_a1_5.wrapping_add(1)
+    let item = read_byte(mut m, at_a1)
+    let place_02 = at_a6.wrapping_add(2)
+    write_byte(mut m, place_02, item)
+    let at_a1_6 = at_a1.wrapping_add(1)
+    let item = read_byte(mut m, at_a1_6)
+    let place_34 = at_a6.wrapping_add(0x34)
+    write_byte(mut m, place_34, item)
+    let place_2C = at_a6.wrapping_add(0x2C)
+    let byte_2C = read_byte(mut m, place_2C)
+    routine_10c_object.UNREAD_1.write(mut m, at_a6, byte_2C)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 | 0x10)
+    let place_16 = at_a6.wrapping_add(0x16)
+    write_byte(mut m, place_16, 4)
+    let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object)
+    let at_a3 = sign_extended(spawn_state_slot)
+    write_word(mut m, at_a3, 0xFFFF)
+    m.cpu.a[1].set_long(at_a1_6.wrapping_add(1))
+    m.cpu.a[3].set_long(at_a3)
+    m.flags_move(0xFFFFu16)
+    m.charge(112 + 112 + 112 + 112 + 140 + 140 + 112 + 84 + 84 + 84)
+    m.jump(code.OBJECT_FREE, 0x0533A8)
+}

@@ -1,0 +1,48 @@
+namespace game
+
+priv const POSITION_X_BY_FRAME: u32 = 0x045A2A
+
+pub fn routine_3fc_move_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0459B6)?
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0459BC)?
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    object_slot.COUNTDOWN.write(mut m, object, y)
+    let y = level_object.Y.read(mut m, object)
+    let plane_b_y = read_word(mut m, PLANE_B_Y.address)
+    let negative_plane_b_y = negated(plane_b_y)
+    let new_y = y.wrapping_add(negative_plane_b_y)
+    level_object.Y.write(mut m, object, new_y)
+    let position_x = object_slot.POSITION_X.read(mut m, object)
+    m.cpu.d[1].set_long(position_x)
+    m.cpu.d[2].set_word(new_y)
+    m.cpu.d[4].set_word(negative_plane_b_y)
+    m.flags_add(y, negative_plane_b_y)
+    m.flags_move(position_x)
+    m.charge(140 + 84 + 84 + 28 + 28 + 84 + 112)
+    m.sync(0x0459D6)?
+    let frame = object_slot.FRAME.read(mut m, object)
+    let scaled_frame = frame.to_u16() << 1
+    let entry = POSITION_X_BY_FRAME.wrapping_add(sign_extended(scaled_frame))
+    let listed = read_word(mut m, entry)
+    let scaled_listed = listed.to_i16().to_u32() << 8
+    let new_position_x = position_x.wrapping_add(scaled_listed)
+    object_slot.POSITION_X.write(mut m, object, new_position_x)
+    let swapped = new_position_x << 16 | new_position_x >> 16
+    let camera_dx = read_word(mut m, CAMERA_DX.address)
+    m.cpu.d[2].set_long(scaled_listed)
+    let shifted_camera_dx = (camera_dx.to_i16() >> 3).to_u16()
+    let negative_camera_dx = negated(shifted_camera_dx)
+    let wide_swapped = swapped.to_u16()
+    let new_swapped = wide_swapped.wrapping_add(negative_camera_dx)
+    m.cpu.d[1].set_long(swapped)
+    level_object.X.write(mut m, object, new_swapped)
+    m.cpu.d[0].set_long(scaled_frame.to_u32())
+    m.cpu.d[1].set_word(new_swapped)
+    m.cpu.d[2].set_word(negative_camera_dx)
+    m.flags_add(wide_swapped, negative_camera_dx)
+    m.flags_move(new_swapped)
+    m.charge(28 + 84 + 28 + 98 + 28 + 56 + 112 + 56 + 112 + 28 + 84 + 42 + 42 + 28 + 28 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0459FC)
+}

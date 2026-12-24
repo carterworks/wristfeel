@@ -1,0 +1,101 @@
+namespace game
+
+pub fn sound_command_pump(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x006490)?
+
+    let sound_command_count = SOUND_COMMAND_COUNT.read(mut m)
+    m.cpu.d[0].set_word(sound_command_count)
+    m.cpu.a[0].set_long(sign_extended(sound_command_count))
+    m.charge(84 + 28)
+    if sound_command_count == 0 {
+        let decompressor_budget_reload = DECOMPRESSOR_BUDGET_RELOAD.read(mut m)
+        DECOMPRESSOR_BUDGET.write(mut m, decompressor_budget_reload)
+        let decompressor_save_flag = DECOMPRESSOR_SAVE_FLAG.read(mut m)
+        m.flags_move(decompressor_save_flag)
+        m.charge(70 + 70 + 140 + 84)
+        if decompressor_save_flag == 0 {
+            m.charge(56)
+            return m.jump(code.DECOMPRESSOR_WAIT_STUB, 0x006C6A)
+        }
+        m.charge(70)
+        m.sync(0x006C74)?
+        m.refresh_skip(168)
+        let decompressor_saved_context = read_long(mut m, DECOMPRESSOR_SAVED_CONTEXT)
+        let next = short_address(DECOMPRESSOR_SAVED_CONTEXT).wrapping_add(4)
+        let saved = read_long(mut m, next)
+        let next_2 = next.wrapping_add(4)
+        let saved_2 = read_long(mut m, next_2)
+        let formation_hold = read_word(mut m, FORMATION_HOLD.address)
+        let next = short_address(FORMATION_HOLD.address).wrapping_add(2)
+        let saved_3 = read_word(mut m, next)
+        let next_4 = next.wrapping_add(2)
+        let saved_4 = read_word(mut m, next_4)
+        let next = next_4.wrapping_add(2)
+        let saved_5 = read_word(mut m, next)
+        let next_6 = next.wrapping_add(2)
+        let saved_6 = read_word(mut m, next_6)
+        let decompressor_saved_context_place = DECOMPRESSOR_SAVED_CONTEXT + 0x18
+        let decompressor_saved_context_18 = read_long(mut m, decompressor_saved_context_place)
+        DECOMPRESSOR_SAVE_FLAG.write(mut m, 0xFF)
+        m.cpu.d[0].set_long(sign_extended(formation_hold))
+        m.cpu.d[1].set_long(sign_extended(saved_3))
+        m.cpu.d[2].set_long(sign_extended(saved_4))
+        m.cpu.d[3].set_long(sign_extended(saved_5))
+        m.cpu.d[6].set_long(sign_extended(saved_6))
+        m.cpu.a[0].set_long(decompressor_saved_context)
+        m.cpu.a[1].set_long(saved)
+        m.cpu.a[2].set_long(saved_2)
+        m.cpu.a[3].set_long(decompressor_saved_context_18)
+        m.flags_move(0xFFu8)
+        m.charge(168 + 112 + 140 + 112 + 112 + 112)
+        m.sync(0x006C8A)?
+        let decompressor_saved_context_place = DECOMPRESSOR_SAVED_CONTEXT + 0x16
+        let decompressor_saved_context_16 = read_word(mut m, decompressor_saved_context_place)
+        m.charge(140)
+        m.set_status(decompressor_saved_context_16, 0x006C8E)?
+        return m.jump(code.DECOMPRESSOR_RESUME_SAVED_PC, 0x006C8A)
+    }
+    let place_before = sign_extended(sound_command_count).wrapping_sub(0x15F1)
+    let byte_before = read_byte(mut m, place_before)
+    SOUND_COMMAND_COUNT.write(mut m, sound_command_count.wrapping_sub(1))
+    m.cpu.d[0].set_byte(byte_before)
+    m.flags_sub(sound_command_count, 1)
+    m.charge(56 + 84 + 112 + 126)
+    m.call(code.Z80_BUS_REQUEST, 0x0064A4)?
+    let sound_state_place = SOUND_STATE + 0x0A
+    let sound_state_0A = read_byte(mut m, sound_state_place)
+    m.charge(112)
+    if sound_state_0A == 0 {
+        let left_in_d0 = m.cpu.d[0].byte()
+        let sound_state_place = SOUND_STATE + 0x0A
+        write_byte(mut m, sound_state_place, left_in_d0)
+        m.flags_move(left_in_d0)
+        m.charge(56 + 112 + 70)
+        return sound_command_pump_run_decompressor(mut m)?
+    }
+    let sound_state_place = SOUND_STATE + 0x0B
+    let sound_state_0B = read_byte(mut m, sound_state_place)
+    m.charge(70 + 112)
+    if sound_state_0B == 0 {
+        let left_in_d0 = m.cpu.d[0].byte()
+        let sound_state_place = SOUND_STATE + 0x0B
+        write_byte(mut m, sound_state_place, left_in_d0)
+        m.flags_move(left_in_d0)
+        m.charge(56 + 112 + 70)
+        return sound_command_pump_run_decompressor(mut m)?
+    }
+    let sound_state_place = SOUND_STATE + 0x0C
+    let sound_state_0C = read_byte(mut m, sound_state_place)
+    m.flags_move(sound_state_0C)
+    m.charge(70 + 112)
+    if sound_state_0C != 0 {
+        m.charge(70)
+        return sound_command_pump_run_decompressor(mut m)?
+    }
+    let left_in_d0 = m.cpu.d[0].byte()
+    let sound_state_place = SOUND_STATE + 0x0C
+    write_byte(mut m, sound_state_place, left_in_d0)
+    m.flags_move(left_in_d0)
+    m.charge(56 + 112)
+    sound_command_pump_run_decompressor(mut m)?
+}

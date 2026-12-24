@@ -1,0 +1,70 @@
+namespace game
+
+pub fn routine_694_start_with_two_parts(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0520FE)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    m.cpu.d[0].set_byte(0xC0)
+    m.flags_add(state, 4)
+    m.flags_move(0xC0u8)
+    m.charge(112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x05210C)?
+    PLANE_A_SCROLL_FREEZE.write(mut m, 1)
+    write_word(mut m, SCENE_RELOAD_LIMIT.address, 0x0100)
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS).wrapping_add(2))
+    m.flags_move(0x0100u16)
+    m.charge(112 + 140 + 56 + 126)
+    m.call(code.ROUTINE_698_SPAWN, 0x052122)?
+    m.charge(126)
+    m.call(code.ROUTINE_698_SPAWN, 0x052126)?
+    let at_a6 = m.cpu.a[6].long()
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, 0xE0)
+    let place_16 = at_a6.wrapping_add(0x16)
+    write_byte(mut m, place_16, 0xFF)
+    m.flags_move(0xFFu8)
+    m.charge(112 + 112 + 126)
+    m.call(code.ROUTINE_698_SPAWN, 0x052136)?
+    let place_20 = m.cpu.a[6].long().wrapping_add(0x20)
+    write_word(mut m, place_20, 0xF0)
+    m.flags_move(0xF0u16)
+    m.charge(112 + 126)
+    m.call(code.ROUTINE_698_SPAWN, 0x052140)?
+    let at_a6 = m.cpu.a[6].long()
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, 0xF0)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, 0xE0)
+    let place_16 = at_a6.wrapping_add(0x16)
+    write_byte(mut m, place_16, 0xFF)
+    write_word(mut m, CAMERA_MAX_Y.address, 0x0300)
+    let routine_b8_list = object_list_heads_layout.ROUTINE_B8_LIST.read(mut m, OBJECT_LIST_HEADS)
+    m.cpu.a[1].set_long(sign_extended(routine_b8_list))
+    m.flags_move(0x0300u16)
+    m.charge(112 + 112 + 112 + 112 + 84 + 140)
+    m.call(code.OBJECT_FREE_A1, 0x052162)?
+    let routine_bc_list = object_list_heads_layout.ROUTINE_BC_LIST.read(mut m, OBJECT_LIST_HEADS)
+    m.cpu.a[1].set_long(sign_extended(routine_bc_list))
+    m.charge(84 + 140)
+    m.call(code.OBJECT_FREE_A1, 0x05216C)?
+    m.cpu.a[1].set_long(sign_extended(m.cpu.a[6].word()))
+    m.charge(28 + 140)
+    m.call(code.OBJECT_FREE_A1, 0x052174)?
+    m.cpu.a[1].set_long(sign_extended(m.cpu.a[6].word()))
+    m.charge(28 + 140)
+    m.call(code.OBJECT_FREE_A1, 0x05217C)?
+    m.cpu.a[1].set_long(sign_extended(m.cpu.a[6].word()))
+    m.charge(28 + 140)
+    m.call(code.OBJECT_FREE_A1, 0x052184)?
+    m.cpu.a[1].set_long(sign_extended(m.cpu.a[6].word()))
+    m.charge(28 + 140)
+    m.call(code.OBJECT_FREE_A1, 0x05218C)?
+    m.cpu.a[1].set_long(sign_extended(m.cpu.a[6].word()))
+    m.charge(28 + 140)
+    m.call(code.OBJECT_FREE_A1, 0x052194)?
+    m.cpu.a[1].set_long(sign_extended(m.cpu.a[6].word()))
+    m.charge(28 + 112)
+    m.rts()
+}

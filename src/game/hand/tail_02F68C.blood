@@ -1,0 +1,25 @@
+namespace game
+
+pub fn routine_94_fall(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_FLAGS_BIT7_IF_TARGET_RIGHT, 0x02F696)?
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x02F69C)?
+    let object = m.cpu.a[0].long()
+    let is_pal = IS_PAL.read(mut m)
+    m.cpu.d[7].set_word(0x58)
+    m.charge(56 + 84)
+    if is_pal != 0 {
+        m.cpu.d[7].set_word(0x69)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    let value = m.cpu.d[7].word()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(value))
+    m.flags_add(velocity_y, value)
+    m.charge(112 + 70)
+    routine_94_touch_and_draw(mut m)?
+}

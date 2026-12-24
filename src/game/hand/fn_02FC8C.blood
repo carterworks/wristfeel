@@ -1,0 +1,38 @@
+namespace game
+
+pub fn routine_94_spawn_routine_1f8(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02FC8C)?
+
+    let object = m.cpu.a[0].long()
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    m.charge(112)
+    if sprite_record.to_i16() >= 0x0A {
+        m.flags_cmp(sprite_record, 0x0A)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    object_slot.SPRITE_RECORD.write(mut m, object, sprite_record.wrapping_add(1))
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.flags_add(sprite_record, 1)
+    m.charge(56 + 112 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x02FCA2)?
+    let object = m.cpu.a[0].long()
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x01F8)
+    let x = level_object.X.read(mut m, object)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, x)
+    let y = level_object.Y.read(mut m, object)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, y)
+    let layer = object_slot.LAYER.read(mut m, object)
+    let place_05 = at_a6.wrapping_add(5)
+    write_byte(mut m, place_05, layer)
+    m.flags_move(layer)
+    m.charge(56 + 84 + 140 + 140 + 140 + 112)
+    m.rts()
+}

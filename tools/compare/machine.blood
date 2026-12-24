@@ -19,6 +19,8 @@ pub fn is_ram(address: u32) -> bool { address & 0xFF_FFFF >= RAM_START }
 /// Where a result of a call seems to be read from. The game has nothing there.
 const RESULTS: u32 = 0x80_0000
 
+pub fn behind_ram(offset: u32) -> u32 { RESULTS | offset & 0xFFFF }
+
 /// Whether what is at `address` is up to the state.
 pub fn is_input(address: u32) -> bool { is_ram(address) || address & 0xFF_0000 == RESULTS }
 
@@ -79,6 +81,7 @@ pub struct Run {
     pub repeats: [u32; 0x400]
     pub insns: u64
     pub calls: u32
+    pub port_uses: u32
     pub fault: Fault
     pub exit: Exit
     /// RAM the rewrite read and the original did not.
@@ -125,8 +128,8 @@ priv struct Cycle {
     steps: u64
     next_snapshot: u64
     head: u32
-    /// Where the next call's result was.
-    result: u32
+    /// Where the next call's result was, and that of the next access to a port.
+    results: [u32; 2]
     cpu: Cpu
     ram: Ram
 }
@@ -211,6 +214,7 @@ priv fn Machine.forget_run(mut m: Machine, side: u32) {
     for place in 0..m.tables.loop_count { m.runs[side].repeats[place] = 0 }
     m.runs[side].insns = 0
     m.runs[side].calls = 0
+    m.runs[side].port_uses = 0
     m.runs[side].fault = Fault {}
     m.runs[side].exit = Exit {}
     m.runs[side].has_extra_read = false
@@ -231,7 +235,7 @@ pub fn Machine.log_reads(mut m: Machine, is_logging: bool) {
 
 pub fn Machine.expect_reads_of_original(mut m: Machine) { m.read_by_original.clear() }
 
-priv fn Machine.fault(mut m: Machine, kind: FaultKind, address: u32) -> Stop {
+pub fn Machine.fault(mut m: Machine, kind: FaultKind, address: u32) -> Stop {
     m.runs[m.side].fault = Fault { kind, address }
     Stop { kind: .Fault }
 }
@@ -255,7 +259,8 @@ pub fn Machine.peek(mut m: Machine, address: u32, size: u8) -> u32 fails { Stop 
     value
 }
 
-pub fn Machine.read(mut m: Machine, address: u32, size: u8) -> u32 fails { Stop } {
+pub fn Machine.read(mut m: Machine, mut cpu: Cpu, address: u32, size: u8) -> u32 fails { Stop } {
+    if is_port(address) && m.is_at(m.tables.port_reads) { return m.reach(mut cpu, address, size, .None)? }
     let value = m.peek(address, size)?
     if m.side == ORIGINAL {
         m.trace.read(address, size, m.at)
@@ -271,11 +276,15 @@ priv fn Machine.settle_bytes(mut m: Machine, address: u32, size: u8) {
     if m.interrupts.is_on { for byte in 0u32..size.to_u32() { m.settle(address.wrapping_add(byte)) } }
 }
 
-priv fn Machine.log_read(mut m: Machine, address: u32, size: u8, value: u32) {
+pub fn Machine.log_value(mut m: Machine, value: u32) {
     if m.is_logging && m.reads.value_count < MOST_VALUES {
         m.reads.values[m.reads.value_count] = Seen { value, reads: m.reads.count }
         m.reads.value_count += 1
     }
+}
+
+priv fn Machine.log_read(mut m: Machine, address: u32, size: u8, value: u32) {
+    m.log_value(value)
     if !is_ram(address) { return }
     let offset = address & 0xFFFF
     for index in 0u32..size.to_u32() { let _ = m.read_by_original.insert(further(offset, index)) }
@@ -310,7 +319,11 @@ priv fn Machine.log_access(mut m: Machine, address: u32, size: u8, is_write: boo
     }
 }
 
-pub fn Machine.write(mut m: Machine, address: u32, size: u8, value: u32) fails { Stop } {
+pub fn Machine.write(mut m: Machine, mut cpu: Cpu, address: u32, size: u8, value: u32) fails { Stop } {
+    if is_port(address) && m.is_at(m.tables.port_writes) {
+        let _ = m.reach(mut cpu, address, size, .Some(value))?
+        return
+    }
     m.log_access(address, size, true)
     if size > 1 && address & 1 != 0 { fail m.fault(.Odd, address) }
     if !is_ram(address) {
@@ -366,8 +379,8 @@ priv fn Machine.follow(mut m: Machine, cpu: Cpu, to: u32) -> u32 fails { Stop } 
 
 priv fn Machine.check_cycle(mut m: Machine, cpu: Cpu, head: u32) fails { Stop } {
     let now = cpu.timeless()
-    let result = m.next_result()
-    let is_same_place = m.cycle.steps > 0 && head == m.cycle.head && result == m.cycle.result
+    let results = [m.next_result(), m.runs[ORIGINAL].port_uses % PORT_RESULTS]
+    let is_same_place = m.cycle.steps > 0 && head == m.cycle.head && results == m.cycle.results
     if is_same_place && now == m.cycle.cpu && m.runs[ORIGINAL].ram.sums == m.cycle.ram.sums
         && m.runs[ORIGINAL].ram.difference(m.cycle.ram, m.start.ram) is .None {
         fail Stop { kind: .Endless }
@@ -376,7 +389,7 @@ priv fn Machine.check_cycle(mut m: Machine, cpu: Cpu, head: u32) fails { Stop } 
     if m.cycle.steps == m.cycle.next_snapshot {
         m.cycle.next_snapshot *= 2
         m.cycle.head = head
-        m.cycle.result = result
+        m.cycle.results = results
         m.cycle.cpu = now
         m.cycle.ram.become(m.runs[ORIGINAL].ram)
     }
@@ -391,11 +404,15 @@ pub fn Machine.sync(mut m: Machine, cpu: Cpu, pc: u32) fails { Stop } {
 }
 
 pub fn Machine.record(mut m: Machine, cpu: Cpu, pc: u32, kind: u32) fails { Stop } {
+    m.keep_record(pc, kind, cpu.settled())?
+}
+
+pub fn Machine.keep_record(mut m: Machine, pc: u32, kind: u32, cpu: Cpu) fails { Stop } {
     let side = m.side
     let count = m.runs[side].sync_count
     if count == MOST_SYNCS { fail Stop { kind: .TooManySyncs } }
     if m.is_sync_wanted && m.wanted_sync == count { fail Stop { kind: .Reached } }
-    m.runs[side].syncs[count] = Record { pc, kind, cpu: cpu.settled(), ram_sums: m.runs[side].ram.sums }
+    m.runs[side].syncs[count] = Record { pc, kind, cpu, ram_sums: m.runs[side].ram.sums }
     m.runs[side].sync_count = count + 1
 }
 

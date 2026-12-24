@@ -1,0 +1,25 @@
+namespace game
+
+pub fn hint_palette_upload_end(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.SOUND_DRIVER_TICK, 0x00E1C6)?
+    m.sync(0x00E1C6)?
+    m.refresh_skip(168)
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_long(mut m, at_a7)
+    let next = at_a7.wrapping_add(4)
+    let saved_2 = read_long(mut m, next)
+    let next_2 = next.wrapping_add(4)
+    let saved_3 = read_long(mut m, next_2)
+    m.cpu.d[0].set_long(saved)
+    m.cpu.a[0].set_long(saved_2)
+    m.cpu.a[1].set_long(saved_3)
+    m.cpu.a[7].set_long(next_2.wrapping_add(4))
+    m.charge(168 + 84)
+    m.sync(0x00E1CA)?
+    m.charge(140)
+    m.set_status(m.status() & 0xF8FF, 0x00E1CE)?
+    m.sync(0x00E1CE)?
+    m.charge(140)
+    m.rte()?
+}

@@ -20,6 +20,8 @@ pub fn Places.clear(mut places: Places) {
     for index in 0u64..16 { places.of[index] = 0 }
 }
 
+pub fn Places.is_empty(places: Places) -> bool { places.of == [0u64; 16] }
+
 @repr(C)
 @derive(Copy)
 pub struct Link { pub from: u32, pub to: u32 }
@@ -30,6 +32,9 @@ pub struct Tables {
     pub insns: [u32; 0x400]
     pub syncs: Places
     pub calls: Places
+    /// The instructions that read a port, and those that write one.
+    pub port_reads: Places
+    pub port_writes: Places
     pub edge_count: u64
     /// In the order of where they start.
     priv edges: [Link; 0x400]
@@ -66,6 +71,8 @@ pub fn Tables.fill(mut tables: Tables, case: Case) fails { Failure } {
         tables.insns[place] = case.insns[place].address
         if case.insns[place].is_sync { tables.syncs.add(place.to_u32()) }
         if case.insns[place].is_call { tables.calls.add(place.to_u32()) }
+        if case.insns[place].reads_port { tables.port_reads.add(place.to_u32()) }
+        if case.insns[place].writes_port { tables.port_writes.add(place.to_u32()) }
     }
     tables.edge_count = case.edges.len()
     for place in 0..case.edges.len() {

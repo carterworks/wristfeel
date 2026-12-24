@@ -1,0 +1,58 @@
+namespace game
+
+pub fn routine_408_spawn_routine_6b8_now_and_then(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x036CC2)?
+
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 1
+    m.flags_move(new_frame_counter)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(84 + 56)
+    if new_frame_counter != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x036CD6)?
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x06B8)
+    let place_16 = at_a6.wrapping_add(0x16)
+    write_byte(mut m, place_16, 8)
+    let object_screen_x = OBJECT_SCREEN_X.read(mut m)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, object_screen_x)
+    let object_screen_y = OBJECT_SCREEN_Y.read(mut m)
+    let new_object_screen_y = object_screen_y.wrapping_sub(0x20)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, new_object_screen_y)
+    m.cpu.d[0].set_word(new_object_screen_y)
+    m.flags_sub(object_screen_y, 0x20)
+    m.flags_move(new_object_screen_y)
+    m.charge(84 + 84 + 112 + 84 + 84 + 84 + 56 + 84)
+    m.sync(0x036CF8)?
+    let place_36 = at_a6.wrapping_add(0x36)
+    write_byte(mut m, place_36, 1)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 & 0xFD)
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 1
+    m.flags_move(new_frame_counter)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(112 + 140 + 84 + 56)
+    if new_frame_counter != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 | 2)
+    m.cpu.z.set(byte_02 & 2 == 0)
+    m.charge(56 + 140 + 112)
+    m.rts()
+}

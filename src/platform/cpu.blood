@@ -85,15 +85,25 @@ pub extern service Game {
     /// Runs the function at the program counter, whose return address was just pushed. Returns whether it, or an
     /// interrupt handler, dropped that address, so that the caller must return at once.
     fn call(mut m: Machine, return_to: u32) -> i32 = "m68k_call"
-    /// Ends the program at the instruction at `pc`: a divide by zero, or a branch that is declared impossible.
-    fn stop(mut m: Machine, pc: u32, is_divide: bool) = "game_stop"
+    /// Ends the program at the instruction at `pc`, for one of the reasons below.
+    fn stop(mut m: Machine, pc: u32, reason: u32) = "game_stop"
+    fn set_status(mut m: Machine, status: u16) = "m68k_set_sr"
+    /// Runs the interrupt that a lower mask lets in, which returns to `return_to`. Returns whether it dropped the
+    /// caller's return address.
+    fn let_in(mut m: Machine, return_to: u32) -> i32 = "m68k_irq_in_insn"
     fn read_device_byte(mut m: Machine, address: u32) -> u8 = "io_read8"
     fn read_device_word(mut m: Machine, address: u32) -> u16 = "io_read16"
     fn write_device_byte(mut m: Machine, address: u32, value: u8) = "io_write8"
     fn write_device_word(mut m: Machine, address: u32, value: u16) = "io_write16"
 }
 
-/// How a function ends. Only `rts` and `jump` make one, so none can forget to.
+pub const DIVIDED_BY_ZERO: u32 = 1
+/// The program counter is where it would go.
+pub const TOOK_IMPOSSIBLE_BRANCH: u32 = 2
+/// The program counter is the port.
+pub const REACHED_UNLISTED_PORT: u32 = 3
+
+/// How a function ends. Only `rts`, `rte` and `jump` make one, so none can forget to.
 @derive(Copy)
 pub struct Exit { priv is_jump: bool }
 
@@ -146,6 +156,17 @@ pub fn Machine.rts(mut m: Machine) -> Exit needs { Game } {
     Exit { is_jump: false }
 }
 
+/// Returns from an interrupt handler.
+pub fn Machine.rte(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let stack = m.cpu.a[7].long()
+    let status = read_word(mut m, stack)
+    let return_to = read_long(mut m, stack.wrapping_add(2))
+    m.cpu.a[7].advance(6)
+    m.set_status(status, return_to)?
+    m.cpu.pc = return_to
+    Exit { is_jump: false }
+}
+
 /// Goes on at `target`, as the original's instruction at `from` does.
 @inline
 pub fn Machine.jump(mut m: Machine, target: u32, from: u32) -> Exit {
@@ -170,11 +191,20 @@ pub fn Machine.status(m: Machine) -> u16 {
     m.cpu.is_supervisor.to_u16() << 13 | m.cpu.interrupt_mask.to_u16() << 8 | flags.to_u16()
 }
 
+/// Changes the interrupt mask and the flags. An interrupt that this lets in runs at once, before the original's
+/// instruction at `next`.
+pub fn Machine.set_status(mut m: Machine, status: u16, next: u32) needs { Game } fails { Dropped } {
+    Game.set_status(mut m, status)
+    if m.cpu.irq > m.cpu.interrupt_mask {
+        if Game.let_in(mut m, next) != 0 { fail Dropped {} }
+    }
+}
+
 /// Stops the program as the original's divide at `pc` would.
 @cold
 pub fn Machine.divide_by_zero(mut m: Machine, pc: u32) needs { Game } {
     m.cpu.instruction = pc
-    Game.stop(mut m, pc, true)
+    Game.stop(mut m, pc, DIVIDED_BY_ZERO)
 }
 
 /// Stops the program where the original's branch at `from` would go to `target`, which it never does: the reason is in
@@ -183,7 +213,16 @@ pub fn Machine.divide_by_zero(mut m: Machine, pc: u32) needs { Game } {
 pub fn Machine.impossible(mut m: Machine, from: u32, target: u32) needs { Game } {
     m.cpu.instruction = from
     m.cpu.pc = target
-    Game.stop(mut m, from, false)
+    Game.stop(mut m, from, TOOK_IMPOSSIBLE_BRANCH)
+}
+
+/// Stops the program where something that is only checked on ROM and RAM reaches a port. If it should, the instruction
+/// belongs in db/ports.txt.
+@cold
+pub fn Machine.stop_at_port(mut m: Machine, port: u32) needs { Game } {
+    let last = m.cpu.instruction
+    m.cpu.pc = port
+    Game.stop(mut m, last, REACHED_UNLISTED_PORT)
 }
 
 @inline

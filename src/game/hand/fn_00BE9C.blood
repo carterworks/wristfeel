@@ -1,0 +1,80 @@
+namespace game
+
+priv const INIT_RECORD: u32 = 0xBF4E
+priv const INIT_RECORD_2: u32 = 0xBF5E
+priv const SPAWN_RECORDS_00BE9C: u32 = 0xBF42
+
+pub fn reset_init_slot_48_prepare_scene_select(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00BE9C)?
+
+    DIFFICULTY_LEVEL.write(mut m, 0)
+    SCENE_SKIP_FLAG.write(mut m, 0)
+    m.flags_move(0u8)
+    m.charge(112 + 112 + 126)
+    m.call(code.SCENE_PREPARE, 0x00BEAC)?
+    let scene_select_index = SCENE_SELECT_INDEX.read(mut m)
+    let new_scene_select_index = scene_select_index.wrapping_add(1) & 3
+    SCENE_SELECT_INDEX.write(mut m, new_scene_select_index)
+    let scaled_scene_select_index = new_scene_select_index.to_u16() << 1
+    let scaled_scene_select_index_2 = scaled_scene_select_index << 1
+    let is_pal = IS_PAL.read(mut m)
+    m.flags_add(scaled_scene_select_index, scaled_scene_select_index)
+    m.flags_move(is_pal)
+    m.cpu.d[0].set_long(scaled_scene_select_index_2.to_u32())
+    m.cpu.d[1].set_long(0)
+    m.cpu.a[2].set_long(INIT_RECORD)
+    m.charge(28 + 28 + 84 + 28 + 56 + 84 + 28 + 28 + 56 + 84)
+    if is_pal != 0 {
+        m.cpu.a[2].set_long(INIT_RECORD_2)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x00BED0)?
+    let at_a2 = m.cpu.a[2].long()
+    let entry = at_a2.wrapping_add(sign_extended(scaled_scene_select_index_2))
+    let listed = read_byte(mut m, entry)
+    SCENE_ID.write(mut m, listed)
+    let entry = at_a2.wrapping_add(sign_extended(scaled_scene_select_index_2)).wrapping_add(1)
+    let listed = read_byte(mut m, entry)
+    SCENE_ACT.write(mut m, listed)
+    SCENE_WAIT_TIMER.write(mut m, 0)
+    m.cpu.d[1].set_long(listed.to_u32())
+    m.flags_move(0u16)
+    m.charge(98 + 84 + 98 + 84 + 112 + 126)
+    m.call(code.LEVEL_INIT, 0x00BEEA)?
+    m.cpu.d[5].set_word(0x4088)
+    m.cpu.d[6].set_long(1)
+    m.cpu.a[1].set_long(short_address(object_list_heads_layout.OBJECT_LIST.of(OBJECT_LIST_HEADS)))
+    m.cpu.a[2].set_long(SPAWN_RECORDS_00BE9C)
+    m.cpu.a[3].set_long(TEXT_BUFFER)
+    m.flags_move(1u32)
+    m.charge(84 + 56 + 56 + 56 + 28 + 140)
+    m.call(code.TEXT_OBJECT_SPAWN, 0x00BF04)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x065C)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 | 8)
+    let place_42 = at_a6.wrapping_add(0x42)
+    write_word(mut m, place_42, 0x7FFF)
+    let place_05 = at_a6.wrapping_add(5)
+    write_byte(mut m, place_05, 0)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, 0xA0)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, 0xAA)
+    let place_18 = at_a6.wrapping_add(0x18)
+    write_word(mut m, place_18, 0)
+    let pad1_state_place = PAD1_STATE.address + 1
+    let pad1_state_01 = read_byte(mut m, pad1_state_place)
+    m.flags_move(0u16)
+    m.cpu.z.set(pad1_state_01 & 0x80 == 0)
+    m.charge(84 + 140 + 112 + 112 + 112 + 112 + 112 + 112)
+    if pad1_state_01 & 0x80 == 0 {
+        m.charge(84 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    scene_select_start_level(mut m)?
+}

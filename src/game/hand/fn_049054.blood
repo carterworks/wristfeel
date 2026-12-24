@@ -1,0 +1,76 @@
+namespace game
+
+pub fn level_block_set_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x049054)?
+
+    let object = m.cpu.a[0].long()
+    m.charge(140)
+    m.set_status(m.status() | 0x0700, 0x049058)?
+    m.sync(0x049058)?
+    m.refresh_skip(56)
+    m.push(m.cpu.a[1].long())
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    let passed_d6 = m.cpu.d[6].word()
+    m.cpu.d[1].set_word(x)
+    m.cpu.d[2].set_word(y.wrapping_sub(passed_d6))
+    m.cpu.a[1].set_long(short_address(SPRITE_MAPPING_BUFFER))
+    m.flags_sub(y, passed_d6)
+    m.charge(56 + 56 + 56 + 84 + 84 + 28 + 140)
+    m.call(code.LEVEL_BLOCK_CELL_ADDRESS, 0x049070)?
+    let object = m.cpu.a[0].long()
+    let left_in_d7 = m.cpu.d[7].word()
+    let at_a1 = m.cpu.a[1].long()
+    write_word(mut m, at_a1, left_in_d7)
+    let plane_a_block_map = PLANE_A_BLOCK_MAP.read(mut m)
+    let plane_a_vram_address = PLANE_A_VRAM_ADDRESS.read(mut m)
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    let new_y = y.wrapping_sub(m.cpu.d[6].word())
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    m.cpu.d[0].set_word(plane_a_vram_address)
+    m.cpu.d[1].set_word(x)
+    m.cpu.d[2].set_word(new_y)
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.cpu.a[3].set_long(plane_a_block_map)
+    m.cpu.a[4].set_long(short_address(LEVEL_BLOCK_UPLOAD_COMMAND.address))
+    m.charge(56 + 56 + 56 + 112 + 84 + 84 + 84 + 28 + 84)
+    if facing != 0 {
+        let camera_y = read_word(mut m, CAMERA_Y.address)
+        let new_camera_y = camera_y.wrapping_add(0xF8)
+        m.flags_add(camera_y, 0xF8)
+        m.flags_cmp(new_y, new_camera_y)
+        m.cpu.d[4].set_word(new_camera_y)
+        m.charge(56 + 84 + 56 + 28)
+        if new_y.to_i16() < new_camera_y.to_i16() {
+            m.charge(56 + 70)
+            return level_block_set_write_cells(mut m)?
+        }
+        m.charge(70)
+    } else {
+        let camera_y = read_word(mut m, CAMERA_Y.address)
+        let new_camera_y = camera_y.wrapping_add(0xF0)
+        m.flags_add(camera_y, 0xF0)
+        m.flags_cmp(new_y, new_camera_y)
+        m.cpu.d[4].set_word(new_camera_y)
+        m.charge(70 + 84 + 56 + 28)
+        if new_y.to_i16() < new_camera_y.to_i16() {
+            m.charge(56)
+            return level_block_set_write_cells(mut m)?
+        }
+        m.charge(70)
+    }
+    m.sync(0x0490DA)?
+    m.refresh_skip(56)
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_long(mut m, at_a7)
+    m.cpu.a[1].set_long(saved)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(4))
+    m.charge(56 + 84)
+    m.sync(0x0490DE)?
+    m.charge(140)
+    m.set_status(m.status() & 0xF8FF, 0x0490E2)?
+    m.sync(0x0490E2)?
+    m.charge(112)
+    m.rts()
+}

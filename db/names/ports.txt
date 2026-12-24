@@ -1,0 +1,36 @@
+A00000 z80_ram z80_ram_clear 0064DA clears the Z80's 0x2000 bytes from here, and 0C977C copies the driver here
+A002DC z80_sample_table sound_stop_keep_priority 0C977C writes here at 0C97D4 after it has copied the driver
+A01FEA z80_sample_2_request sound_driver_tick 0C8018 hands the Z80 its second sample here at 0C87BC; z80_mailbox_init 0C9702 clears it
+A01FEB z80_sample_2_level z80_mailbox_init 0C9702 writes 0x80 here, which is silence for the DAC
+A01FEF z80_sample_2_length_high z80_mailbox_init 0C9702 clears it with the byte after it
+A01FF0 z80_sample_2_length_low z80_mailbox_init 0C9702 clears it with the byte before it
+A01FF4 z80_sample_request sound_pcm_channel_tick 0C88AE hands the Z80 its sample here at 0C8998
+A01FF5 z80_sample_level 0C98B6 writes 0x80 here, which is silence for the DAC
+A01FF6 z80_sample_bank 0C98BC writes the bank of 32 KiB in which the sample starts; the Z80 rotates it out at 0274
+A01FF7 z80_sample_start_high 0C98C8 writes the high byte of where the sample starts in the bank
+A01FF8 z80_sample_start_low 0C98C2 writes the low byte of where the sample starts in the bank
+A01FF9 z80_sample_length_high 0C98D4 writes the high byte of how much of the sample is in the first bank
+A01FFA z80_sample_length_low 0C98CE writes the low byte of how much of the sample is in the first bank
+A01FFB z80_sample_rest_high 0C98E6 writes the highest byte of how much of the sample is in later banks
+A01FFC z80_sample_rest_middle 0C98E0 writes the middle byte of how much of the sample is in later banks
+A01FFD z80_sample_rest_low 0C98DA writes the lowest byte of how much of the sample is in later banks
+A01FFE z80_command z80_mailbox_init 0C9702 clears it; the Z80 polls it for a command (db/z80/entries.txt)
+A01FFF z80_is_busy z80_bus_wait 0C99D0 polls it at 0C99E2 until the Z80 is done with the YM2612
+A04000 ym2612_address_0 ym2612_write_bank0 0C998C waits for bit 7 here and writes the number of the register
+A04001 ym2612_data_0 ym2612_write_bank0 0C998C writes the value of the register here
+A04002 ym2612_address_1 ym2612_write_bank1 0C99B2 writes the number of the register here
+A04003 ym2612_data_1 ym2612_write_bank1 0C99B2 writes the value of the register here
+A10001 console_version reset_init 000206 reads the console's version here at 000316
+A10003 pad_1_data read_pads 0044F2 reads the first controller here
+A10005 pad_2_data read_pads 0044F2 reads the second controller here
+A10008 pad_control reset_init 000206 tests the long here to tell a reset from power on
+A10009 pad_1_control reset_init 000206 makes TH of the first controller an output here
+A1000B pad_2_control reset_init 000206 makes TH of the second controller an output here
+A1000C expansion_control reset_init 000206 tests the word here to tell a reset from power on
+A1000D expansion_control_low reset_init 000206 writes it as the control byte of the expansion port
+A11100 z80_bus_control sound_driver_tick 0C8018 writes 0x100 here and waits until bit 0 is clear, which means the Z80 has let go of its bus
+A11200 z80_reset_control sound_stop_keep_priority 0C977C holds the Z80 in reset through it while it copies the driver
+A14000 tmss_unlock reset_init 000206 writes SEGA here on consoles with a version, which unlocks the VDP
+C00000 vdp_data digit_tile_upload 00F98C copies a tile here; the VDP reads and writes its memory here, at the address last given to vdp_control
+C00004 vdp_control vdp_set_vram_address_word 00460A writes an address here; the VDP takes register values and addresses here, and shows its status
+C00011 psg psg_silence 0C9396 and the other functions of the sound driver write the bytes that set the tones here

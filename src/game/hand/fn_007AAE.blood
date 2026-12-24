@@ -1,0 +1,97 @@
+namespace game
+
+pub fn planes_and_palettes_clear(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x007AAE)?
+
+    m.cpu.a[6].set_long(VDP_CONTROL.address)
+    m.charge(84 + 140)
+    m.call(code.VRAM_CLEAR_PLANES, 0x007ABA)?
+    m.cpu.d[0].set_long(0)
+    m.cpu.d[7].set_word(0x3F)
+    m.cpu.a[1].set_long(short_address(PALETTE_BUFFER))
+    m.flags_move(0x3Fu16)
+    m.charge(56 + 28 + 56)
+    while true {
+        m.sync(0x007AC4)?
+        let value = m.cpu.d[0].long()
+        let at_a1 = m.cpu.a[1].long()
+        write_long(mut m, at_a1, value)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(value)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(4))
+        m.charge(84)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    m.cpu.d[0].set_long(0)
+    m.cpu.d[7].set_word(0x7F)
+    m.cpu.a[1].set_long(short_address(SPRITE_BUILD_CURSOR.address))
+    m.flags_move(0x7Fu16)
+    m.charge(56 + 28 + 56)
+    while true {
+        m.sync(0x007AD4)?
+        let value = m.cpu.d[0].long()
+        let at_a1 = m.cpu.a[1].long()
+        write_long(mut m, at_a1, value)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(value)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(4))
+        m.charge(84)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    DECOMPRESSOR_BUDGET_RELOAD.write(mut m, 4)
+    VINT_FRAME_CALLBACK.write(mut m, 0x43EA)
+    m.flags_move(0x43EAu32)
+    m.charge(112 + 168)
+    m.sync(0x007AE8)?
+    let at_a6 = m.cpu.a[6].long()
+    write_port_long(mut m, at_a6, 0xC000_0000)
+    m.flags_move(0xC000_0000u32)
+    m.charge(140)
+    m.sync(0x007AEE)?
+    let port = at_a6.wrapping_add(0xFFFF_FFFC)
+    write_port_word(mut m, port, 0)
+    let scene_parameters_place = SCENE_PARAMETERS + 2
+    let scene_parameters_02 = read_word(mut m, scene_parameters_place)
+    m.cpu.d[0].set_word(scene_parameters_02)
+    m.flags_move(scene_parameters_02)
+    m.charge(112 + 84 + 126)
+    m.call(code.VDP_SET_VRAM_ADDRESS_WORD, 0x007AFC)?
+    m.sync(0x007AFC)?
+    VDP_DATA.write_long(mut m, 0)
+    m.flags_move(0u32)
+    m.charge(196)
+    m.sync(0x007B06)?
+    VDP_CONTROL.write_long(mut m, 0x4000_0010)
+    m.flags_move(0x4000_0010u32)
+    m.charge(196)
+    m.sync(0x007B10)?
+    VDP_DATA.write_long(mut m, 0)
+    m.flags_move(0u32)
+    m.charge(196 + 126)
+    m.call(code.LEVEL_STATE_CLEAR, 0x007B1E)?
+    SCENE_4_UNREAD_WORD.write(mut m, 0)
+    let palette_buffer_place = PALETTE_BUFFER + 0x22
+    write_word(mut m, palette_buffer_place, 0)
+    let palette_buffer_place = PALETTE_BUFFER + 0x24
+    write_word(mut m, palette_buffer_place, 0x0EEE)
+    let palette_buffer_place = PALETTE_BUFFER + 0x42
+    write_word(mut m, palette_buffer_place, 0)
+    let palette_buffer_place = PALETTE_BUFFER + 0x44
+    write_word(mut m, palette_buffer_place, 0xEE)
+    SCENE_4_UNREAD_WORD.write(mut m, 0x4000)
+    m.flags_move(0x4000u16)
+    m.charge(112 + 112 + 112 + 112 + 112 + 112 + 112)
+    m.rts()
+}

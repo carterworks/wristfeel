@@ -1,0 +1,38 @@
+namespace game
+
+pub fn scene_11_script_slot_24_end_and_clear_plane(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00AC44)?
+
+    LEVEL_SCRIPT_STEP.write(mut m, 4)
+    write_word(mut m, SCENE_3_DONE_FLAG.address, 2)
+    TILEMAP_ATTRIBUTES.write(mut m, 0)
+    ROUTINE_5B8_SIDE_CHOICE.write(mut m, 1)
+    let level_spawn_preset_longs_place = LEVEL_SPAWN_PRESET_LONGS + 0x20
+    write_byte(mut m, level_spawn_preset_longs_place, 1)
+    m.cpu.d[0].set_byte(0x0D)
+    m.flags_move(0x0Du8)
+    m.charge(70 + 112 + 112 + 112 + 112 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x00AC70)?
+    m.sync(0x00AC70)?
+    m.charge(140)
+    m.set_status(m.status() | 0x0700, 0x00AC74)?
+    m.sync(0x00AC74)?
+    m.charge(140)
+    m.call(code.PLANE_A_CLEAR, 0x00AC7A)?
+    m.sync(0x00AC7A)?
+    m.charge(140)
+    m.set_status(m.status() & 0xF8FF, 0x00AC7E)?
+    m.sync(0x00AC7E)?
+    CAMERA_DEAD_ZONE_LEFT.write(mut m, 0x80)
+    CAMERA_DEAD_ZONE_RIGHT.write(mut m, 0xC0)
+    HUD_TEXT_SCENE_STATE_B.write(mut m, 6)
+    let at_a1 = m.cpu.a[1].long()
+    write_word(mut m, object_slot.SCRIPT.of(at_a1), 0x0100)
+    write_word(mut m, object_slot.MAPPING.of(at_a1), 0x60)
+    write_word(mut m, at_a1, 0x80)
+    OBJECT_LIMIT_X_MAX.write(mut m, 0x70)
+    OBJECT_LIMIT_X_MIN.write(mut m, 0xC0)
+    m.flags_move(0xC0u16)
+    m.charge(112 + 112 + 112 + 112 + 112 + 112 + 112 + 112 + 112)
+    m.rts()
+}

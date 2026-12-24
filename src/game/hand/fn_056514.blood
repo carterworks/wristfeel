@@ -1,0 +1,231 @@
+namespace game
+
+priv const SIZE_PAIRS_056514: u32 = 0x1FF53E
+priv const SIZE_PAIRS_2: u32 = 0x05665C
+priv const LIST_FOR_TILES_DECOMPRESS_056514: u32 = 0x083F2A
+priv const LIST_FOR_TILES_DECOMPRESS_2: u32 = 0x0841CC
+priv const LIST_FOR_TILES_DECOMPRESS_3: u32 = 0x084504
+
+pub fn level_scene_frame_slot_00_load_fonts_and_palette(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x056514)?
+
+    m.cpu.d[1].set_word(0xFFFF)
+    m.cpu.d[2].set_word(0x0780)
+    m.cpu.d[3].set_word(0xFFFF)
+    m.flags_move(0xFFFFu16)
+    m.charge(56 + 56 + 56 + 140)
+    m.call(code.FONT_LOAD, 0x056526)?
+    m.cpu.d[7].set_word(0x20)
+    m.cpu.a[1].set_long(SIZE_PAIRS_056514)
+    m.cpu.a[2].set_long(REMAPPED_FONT_TILES_SECOND.address)
+    m.flags_move(0x20u16)
+    m.charge(84 + 84 + 56)
+    while true {
+        m.sync(0x056536)?
+        let at_a1 = m.cpu.a[1].long()
+        let item = read_long(mut m, at_a1)
+        let at_a2 = m.cpu.a[2].long()
+        write_long(mut m, at_a2, item)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(item)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(4))
+        m.cpu.a[2].set_long(at_a2.wrapping_add(4))
+        m.charge(140)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    m.cpu.d[7].set_word(0x0AFF)
+    m.cpu.a[1].set_long(CHOICE_TILEMAP_BUFFER.address)
+    m.cpu.a[2].set_long(SIZE_PAIRS_2)
+    m.cpu.a[3].set_long(REMAPPED_FONT_TILES.address)
+    m.flags_move(0x0AFFu16)
+    m.charge(84 + 56 + 84 + 56 + 140)
+    m.call(code.TILES_REMAP_PIXEL_COLOURS, 0x056556)?
+    let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+    let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+    m.cpu.d[4].set_word(vdp_register_shadow_02)
+    let vdp_register_shadow = m.cpu.d[4].long()
+    let new_vdp_register_shadow = vdp_register_shadow | 0x10
+    m.cpu.d[4].set_long(new_vdp_register_shadow)
+    m.flags_move(vdp_register_shadow_02)
+    m.cpu.z.set(vdp_register_shadow & 0x10 == 0)
+    m.charge(84 + 70)
+    m.sync(0x05655E)?
+    let wide_vdp_register_shadow = new_vdp_register_shadow.to_u16()
+    let at_a6 = m.cpu.a[6].long()
+    write_port_word(mut m, at_a6, wide_vdp_register_shadow)
+    m.flags_move(wide_vdp_register_shadow)
+    let status = m.status()
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, status)
+    m.cpu.a[7].set_long(place_before)
+    m.charge(56 + 98)
+    m.sync(0x056562)?
+    m.charge(140)
+    m.set_status(m.status() | 0x0700, 0x056566)?
+    m.sync(0x056566)?
+    Z80_BUS_CONTROL.write_word(mut m, 0x0100)
+    m.flags_move(0x0100u16)
+    m.charge(140)
+    while true {
+        m.sync(0x05656E)?
+        let z80_bus_control = Z80_BUS_CONTROL.read_byte(mut m)
+        m.cpu.z.set(z80_bus_control & 1 == 0)
+        m.charge(140)
+        if z80_bus_control & 1 != 0 {
+            m.charge(70)
+            continue
+        }
+        m.charge(56)
+        break
+    }
+    m.sync(0x056578)?
+    let at_a6 = m.cpu.a[6].long()
+    write_port_long(mut m, at_a6, 0x9405_9380)
+    m.flags_move(0x9405_9380u32)
+    m.charge(140)
+    m.sync(0x05657E)?
+    write_port_long(mut m, at_a6, 0x96B0_9500)
+    m.flags_move(0x96B0_9500u32)
+    m.charge(140)
+    m.sync(0x056584)?
+    write_port_word(mut m, at_a6, 0x977F)
+    m.flags_move(0x977Fu16)
+    m.charge(84)
+    m.sync(0x056588)?
+    write_port_word(mut m, at_a6, 0x7000)
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, 0x83)
+    m.cpu.a[7].set_long(place_before)
+    m.flags_move(0x83u16)
+    m.charge(84 + 84)
+    while true {
+        m.sync(0x056590)?
+        let z80_bus_control = Z80_BUS_CONTROL.read_byte(mut m)
+        m.cpu.z.set(z80_bus_control & 1 == 0)
+        m.charge(140)
+        if z80_bus_control & 1 != 0 {
+            m.charge(70)
+            continue
+        }
+        m.charge(56)
+        break
+    }
+    m.sync(0x05659A)?
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_word(mut m, at_a7)
+    let at_a6 = m.cpu.a[6].long()
+    write_port_word(mut m, at_a6, saved)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(2))
+    m.flags_move(saved)
+    m.charge(84)
+    m.sync(0x05659C)?
+    Z80_BUS_CONTROL.write_word(mut m, 0)
+    m.flags_move(0u16)
+    m.charge(140)
+    m.sync(0x0565A4)?
+    let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+    let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+    write_port_word(mut m, at_a6, vdp_register_shadow_02)
+    m.flags_move(vdp_register_shadow_02)
+    m.charge(112)
+    m.sync(0x0565A8)?
+    write_port_long(mut m, at_a6, 0x7000_0003)
+    m.flags_move(0x7000_0003u32)
+    m.charge(140)
+    m.sync(0x0565AE)?
+    let choice_tilemap_buffer = CHOICE_TILEMAP_BUFFER.read(mut m)
+    let port = at_a6.wrapping_add(0xFFFF_FFFC)
+    write_port_word(mut m, port, choice_tilemap_buffer)
+    m.flags_move(choice_tilemap_buffer)
+    m.charge(168)
+    m.sync(0x0565B6)?
+    let at_a7_2 = at_a7.wrapping_add(2)
+    let saved = read_word(mut m, at_a7_2)
+    m.cpu.a[7].set_long(at_a7_2.wrapping_add(2))
+    m.charge(112)
+    m.set_status(saved, 0x0565B8)?
+    m.sync(0x0565B8)?
+    VDP_CONTROL.write_word(mut m, 0x8C89)
+    SCROLL_SPLIT_LINE.write(mut m, 0xB0)
+    HUD_TILE_COORD.write(mut m, 0)
+    HUD_TILE_ROW.write(mut m, 4)
+    HUD_TILE_COLUMN.write(mut m, 1)
+    HUD_SCRIPT_VALUE.write(mut m, 0x10)
+    m.cpu.a[0].set_long(LIST_FOR_TILES_DECOMPRESS_056514)
+    m.cpu.a[1].set_long(short_address(HUD_TILE_COORD.address))
+    m.cpu.a[4].set_long(TITLE_SHAPE_TILES)
+    m.flags_move(0x10u16)
+    m.charge(140 + 112 + 56 + 112 + 112 + 112 + 112 + 84 + 84 + 140)
+    m.call(code.TILES_DECOMPRESS, 0x0565F4)?
+    m.cpu.a[0].set_long(LIST_FOR_TILES_DECOMPRESS_2)
+    m.cpu.a[4].set_long(FONT_TILES_SECOND.address)
+    m.charge(84 + 84 + 140)
+    m.call(code.TILES_DECOMPRESS, 0x056606)?
+    m.cpu.a[0].set_long(LIST_FOR_TILES_DECOMPRESS_3)
+    m.cpu.a[4].set_long(FONT_TILES_THIRD.address)
+    m.charge(84 + 84 + 140)
+    m.call(code.TILES_DECOMPRESS, 0x056618)?
+    m.cpu.d[0].set_long(0)
+    m.cpu.d[7].set_word(0x0517)
+    m.cpu.a[1].set_long(TITLE_SHAPE_MASKS.address)
+    m.flags_move(0x0517u16)
+    m.charge(84 + 28 + 56)
+    while true {
+        m.sync(0x056624)?
+        let value = m.cpu.d[0].long()
+        let at_a1 = m.cpu.a[1].long()
+        write_long(mut m, at_a1, value)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(value)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(4))
+        m.charge(84)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    m.sync(0x05662A)?
+    VDP_CONTROL.write_long(mut m, 0x4E20_0002)
+    m.cpu.d[0].set_long(0)
+    m.cpu.d[7].set_word(0xA2)
+    m.flags_move(0u32)
+    m.charge(196 + 56 + 28 + 140)
+    m.call(code.WORDS_FILL_32, 0x056640)?
+    m.cpu.d[0].set_long(0xFFFF_FFFF)
+    m.cpu.d[7].set_word(0x50)
+    m.cpu.a[0].set_long(LEVEL_STREAM_BUFFER_0)
+    m.cpu.a[1].set_long(LEVEL_STREAM_BUFFER_1)
+    m.flags_move(0xFFFF_FFFFu32)
+    m.charge(84 + 84 + 56 + 28)
+    while true {
+        m.sync(0x056652)?
+        let value = m.cpu.d[0].long()
+        let at_a0 = m.cpu.a[0].long()
+        write_long(mut m, at_a0, value)
+        let value = m.cpu.d[0].long()
+        let at_a1 = m.cpu.a[1].long()
+        write_long(mut m, at_a1, value)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(value)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[0].set_long(at_a0.wrapping_add(4))
+        m.cpu.a[1].set_long(at_a1.wrapping_add(4))
+        m.charge(84 + 84)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

@@ -1,0 +1,23 @@
+namespace game
+
+pub fn linked_object_init_routine_528(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02644E)?
+
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0528)
+    let passed_a0 = m.cpu.a[0].word()
+    let place_40 = at_a6.wrapping_add(0x40)
+    write_word(mut m, place_40, passed_a0)
+    let place_08 = at_a6.wrapping_add(8)
+    write_long(mut m, place_08, 0x1F9B8C)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x2378)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 & 0xFD)
+    let place_03 = at_a6.wrapping_add(3)
+    write_byte(mut m, place_03, 6)
+    m.flags_move(6u8)
+    m.charge(84 + 84 + 168 + 112 + 140 + 112 + 112)
+    m.rts()
+}

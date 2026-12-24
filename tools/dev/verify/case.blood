@@ -107,13 +107,26 @@ priv fn Exits.of(leaf: Leaf, facts: Facts, function: Function, database: transla
     found
 }
 
-priv fn case_insns(leaf: Leaf, facts: Facts, sync: Vec<i64>) -> Vec<compare.Insn> {
+priv fn reads_destination(insn: translator.Insn) -> bool { !(insn.op is .Move | .Movem | .MoveFromSr | .Scc) }
+
+priv fn case_insns(leaf: Leaf, facts: Facts, sync: Vec<i64>, ports: Ports) -> Vec<compare.Insn> {
     let found: Vec<compare.Insn> = []
     for insn in leaf.body.insns {
         let is_sync = sync.contains(insn.addr)
         let is_dead = !facts.live.contains(insn.addr)
         let address = insn.addr.to_u32()
-        found.push(compare.Insn { address, effects: effects_of(insn), is_sync, is_call: is_call(insn), is_dead })
+        let operands = ports.sites.get_cloned(insn.addr) ?? []
+        let is_source = insn.src is .Some(source) && operands.contains(source)
+        let is_target = insn.dst is .Some(target) && operands.contains(target)
+        found.push(compare.Insn {
+            address,
+            effects: effects_of(insn),
+            is_sync,
+            is_call: is_call(insn),
+            reads_port: is_source || is_target && reads_destination(insn),
+            writes_port: is_target,
+            is_dead,
+        })
     }
     found
 }
@@ -141,6 +154,7 @@ pub fn Original.case(
     original: Original,
     code: Code,
     function: Function,
+    ports: Ports,
     literals: Vec<u32>,
     stops: Vec<Edge>,
     by_hand: Vec<Vec<compare.Constraint>>,
@@ -150,7 +164,7 @@ pub fn Original.case(
     let sync = original.sync.get_cloned(leaf.entry) ?? []
     sync.push(leaf.entry)
     check_sync(leaf, sync)?
-    let facts = Facts.new(code, leaf, sync, original.rom, original.impossible)
+    let facts = Facts.new(code, leaf, sync, ports.sites_in(leaf), original.rom, original.impossible)
     facts.check_stops(stops)?
     let unknown = facts.unknown_counters()
     if !unknown.is_empty() {
@@ -179,12 +193,14 @@ pub fn Original.case(
     let Exits { exits, jump_targets, passed_tables, .. } = exits
     compare.Case {
         entry: leaf.entry.to_u32(),
-        insns: case_insns(leaf, facts, sync),
+        insns: case_insns(leaf, facts, sync, ports),
         edges: case_edges(leaf, facts),
         loops,
         exits,
         jump_targets,
         passed_tables,
+        passed_ports: ports.passed.get_cloned(function.entry()) ?? [],
+        sets_status: leaf.body.insns.any(|insn| translator.writes_sr(insn)),
         divides: facts.divides.clone(),
         counters,
         pool,

@@ -1,0 +1,19 @@
+namespace game
+
+pub fn routine_104_partner_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x053CD0)?
+    let object = m.cpu.a[0].long()
+    let at_a1 = m.cpu.a[1].long()
+    write_word(mut m, at_a1, 0x01FC)
+    let script = object_slot.SCRIPT.read(mut m, object)
+    object_slot.SCRIPT.write(mut m, at_a1, script)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, at_a1, tile_base)
+    object_slot.FRAME.write(mut m, at_a1, 6)
+    let flags = object_slot.FLAGS.read(mut m, at_a1)
+    object_slot.FLAGS.write(mut m, at_a1, flags | 2)
+    m.flags_move(6u8)
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(84 + 196 + 140 + 112 + 140 + 112)
+    m.rts()
+}

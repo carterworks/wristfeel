@@ -1,0 +1,396 @@
+namespace game
+
+pub fn level_object_stream_spawn_in_view(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let level_stream_start_entry = LEVEL_STREAM_START_ENTRY.read(mut m)
+    let level_stream_start_record = LEVEL_STREAM_START_RECORD.read(mut m)
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    let passed_d1 = m.cpu.d[1].word()
+    let level_stream_end_entry = LEVEL_STREAM_END_ENTRY.read(mut m)
+    m.cpu.d[1].set_word(passed_d1.wrapping_add(0xA0))
+    m.cpu.d[2].set_word(camera_y.wrapping_add(0x70))
+    m.cpu.d[7].set_word(level_stream_end_entry)
+    m.cpu.a[3].set_long(sign_extended(level_stream_start_entry))
+    m.cpu.a[4].set_long(level_stream_start_record)
+    m.flags_add(camera_y, 0x70)
+    m.flags_move(level_stream_end_entry)
+    m.charge(84 + 112 + 84 + 56 + 56 + 84)
+    while true {
+        m.sync(0x0055D4)?
+        let limit = sign_extended(m.cpu.d[7].word())
+        let level_stream_start_entry = m.cpu.a[3].long()
+        m.flags_cmp(level_stream_start_entry, limit)
+        m.charge(42)
+        if level_stream_start_entry.to_i32() > limit.to_i32() {
+            m.charge(70)
+            break
+        }
+        let at_a3 = m.cpu.a[3].long()
+        let routine = level_layout_entry.ROUTINE.read(mut m, at_a3)
+        m.cpu.d[0].set_word(routine)
+        m.charge(84 + 56 + 56)
+        if routine != 0xFFFF {
+            let at_a4 = m.cpu.a[4].long()
+            let place_04 = at_a4.wrapping_add(4)
+            let word_04 = read_word(mut m, place_04)
+            let reach_x = level_stream_record.REACH_X.read(mut m, at_a4)
+            let passed_d1 = m.cpu.d[1].word()
+            let new_word = word_04.wrapping_sub(passed_d1)
+            m.cpu.d[4].set_word(new_word)
+            m.cpu.d[6].set_word(reach_x)
+            m.charge(84 + 84 + 84 + 28)
+            if new_word.to_i16() < 0 {
+                m.cpu.d[4].set_word(negated(new_word))
+                m.flags_sub(0u16, new_word)
+                m.charge(56 + 28)
+            } else {
+                m.flags_sub(word_04, passed_d1)
+                m.charge(70)
+            }
+            m.sync(0x0055F2)?
+            let word = m.cpu.d[4].word()
+            m.charge(28)
+            if word.to_i16() <= reach_x.to_i16() {
+                let y = level_stream_record.Y.read(mut m, at_a4)
+                let reach_y = level_stream_record.REACH_Y.read(mut m, at_a4)
+                let camera_y = m.cpu.d[2].word()
+                let new_y = y.wrapping_sub(camera_y)
+                m.cpu.d[5].set_word(new_y)
+                m.cpu.d[6].set_word(reach_y)
+                m.charge(56 + 84 + 84 + 28)
+                if new_y.to_i16() < 0 {
+                    m.cpu.d[5].set_word(negated(new_y))
+                    m.flags_sub(0u16, new_y)
+                    m.charge(56 + 28)
+                } else {
+                    m.flags_sub(y, camera_y)
+                    m.charge(70)
+                }
+                let y = m.cpu.d[5].word()
+                m.charge(28)
+                if y.to_i16() <= reach_y.to_i16() {
+                    m.flags_move(routine)
+                    m.charge(56 + 28)
+                    if routine == 0 {
+                        m.charge(70)
+                        m.sync(0x00566E)?
+                        m.cpu.a[3].set_long(at_a3.wrapping_add(4))
+                        m.cpu.a[4].set_long(at_a4.wrapping_add(0x1A))
+                        m.charge(56 + 56 + 70)
+                        continue
+                    }
+                    m.charge(56)
+                    if routine.to_i16() < 0 {
+                        m.charge(70)
+                        m.sync(0x00566E)?
+                        m.cpu.a[3].set_long(at_a3.wrapping_add(4))
+                        m.cpu.a[4].set_long(at_a4.wrapping_add(0x1A))
+                        m.charge(56 + 56 + 70)
+                        continue
+                    }
+                    m.charge(56)
+                    m.sync(0x00560E)?
+                    let flags = level_stream_record.FLAGS.read(mut m, at_a4)
+                    let new_flags = flags & 0x0F
+                    let at_a1 = short_address(OBJECT_LIST_HEADS)
+                    let place_18 = at_a4.wrapping_add(0x18)
+                    let byte_18 = read_byte(mut m, place_18)
+                    m.cpu.d[6].set_long(byte_18.to_u32())
+                    m.cpu.a[1].set_long(at_a1.wrapping_add(sign_extended(new_flags.to_u16())))
+                    m.flags_move(byte_18)
+                    m.charge(28 + 84 + 56 + 56 + 56 + 84)
+                    while true {
+                        m.sync(0x005622)?
+                        m.charge(140)
+                        m.call(code.OBJECT_ALLOC, 0x005628)?
+                        let remaining = m.cpu.d[6].word().wrapping_sub(1)
+                        m.cpu.d[6].set_word(remaining)
+                        if remaining != 0xFFFF {
+                            m.charge(70)
+                            continue
+                        }
+                        m.charge(98)
+                        break
+                    }
+                    let left_in_d0 = m.cpu.d[0].word()
+                    m.flags_move(left_in_d0)
+                    m.charge(28)
+                    if left_in_d0 == 0 {
+                        m.charge(70)
+                        m.sync(0x00566E)?
+                        let at_a4_2 = m.cpu.a[4].long()
+                        m.cpu.a[3].set_long(m.cpu.a[3].long().wrapping_add(4))
+                        m.cpu.a[4].set_long(at_a4_2.wrapping_add(0x1A))
+                        m.charge(56 + 56 + 70)
+                        continue
+                    }
+                    let value = m.cpu.a[4].long()
+                    let at_a6 = m.cpu.a[6].long()
+                    let place_4A = at_a6.wrapping_add(0x4A)
+                    write_long(mut m, place_4A, value)
+                    let at_a4_3 = m.cpu.a[4].long()
+                    let item = read_long(mut m, at_a4_3)
+                    write_long(mut m, level_layout_entry.ROUTINE.of(at_a6), item)
+                    let at_a4_4 = at_a4_3.wrapping_add(4)
+                    let item = read_word(mut m, at_a4_4)
+                    let place_20 = at_a6.wrapping_add(0x20)
+                    write_word(mut m, place_20, item)
+                    let at_a4_5 = at_a4_4.wrapping_add(2)
+                    let item = read_word(mut m, at_a4_5)
+                    let place_24 = at_a6.wrapping_add(0x24)
+                    write_word(mut m, place_24, item)
+                    let at_a4_6 = at_a4_5.wrapping_add(2)
+                    let item = read_long(mut m, at_a4_6)
+                    write_long(mut m, camera_window_object.CAMERA_X_MAX.of(at_a6), item)
+                    m.cpu.a[4].set_long(at_a4_6.wrapping_add(4))
+                    m.flags_move(item)
+                    m.charge(56 + 112 + 140 + 112 + 112 + 168)
+                    m.sync(0x005642)?
+                    let at_a4_7 = at_a4_6.wrapping_add(4)
+                    let item = read_long(mut m, at_a4_7)
+                    write_long(mut m, camera_window_object.CAMERA_Y_MIN.of(at_a6), item)
+                    let at_a4_8 = at_a4_7.wrapping_add(4)
+                    let item = read_word(mut m, at_a4_8)
+                    let place_0E = at_a6.wrapping_add(0x0E)
+                    write_word(mut m, place_0E, item)
+                    let at_a3_3 = m.cpu.a[3].long()
+                    let routine_2 = level_layout_entry.ROUTINE.read(mut m, at_a3_3)
+                    let place_36 = at_a6.wrapping_add(0x36)
+                    write_word(mut m, place_36, routine_2)
+                    level_layout_entry.ROUTINE.write(mut m, at_a3_3, 0)
+                    let wide_at_a3 = at_a3_3.to_u16()
+                    object_slot.SPAWN_STATE_SLOT.write(mut m, at_a6, wide_at_a3)
+                    let at_a4_9 = at_a4_8.wrapping_add(2)
+                    m.cpu.a[3].set_long(at_a3_3.wrapping_add(4))
+                    m.cpu.a[4].set_long(at_a4_9.wrapping_add(8))
+                    m.flags_move(wide_at_a3)
+                    m.charge(168 + 112 + 112 + 84 + 84 + 56 + 56 + 70)
+                    continue
+                }
+                m.flags_move(routine)
+                m.charge(70 + 28)
+                if routine != 0 {
+                    m.charge(56)
+                    if routine.to_i16() >= 0 {
+                        m.charge(70)
+                        m.sync(0x00566E)?
+                        m.cpu.a[3].set_long(at_a3.wrapping_add(4))
+                        m.cpu.a[4].set_long(at_a4.wrapping_add(0x1A))
+                        m.charge(56 + 56 + 70)
+                        continue
+                    }
+                    level_layout_entry.ROUTINE.write(mut m, at_a3, 0x0101)
+                    m.flags_move(0x0101u16)
+                    m.charge(56 + 84 + 70)
+                    m.sync(0x00560E)?
+                    let flags = level_stream_record.FLAGS.read(mut m, at_a4)
+                    let new_flags = flags & 0x0F
+                    let at_a1 = short_address(OBJECT_LIST_HEADS)
+                    let place_18 = at_a4.wrapping_add(0x18)
+                    let byte_18 = read_byte(mut m, place_18)
+                    m.cpu.d[6].set_long(byte_18.to_u32())
+                    m.cpu.a[1].set_long(at_a1.wrapping_add(sign_extended(new_flags.to_u16())))
+                    m.flags_move(byte_18)
+                    m.charge(28 + 84 + 56 + 56 + 56 + 84)
+                    while true {
+                        m.sync(0x005622)?
+                        m.charge(140)
+                        m.call(code.OBJECT_ALLOC, 0x005628)?
+                        let remaining = m.cpu.d[6].word().wrapping_sub(1)
+                        m.cpu.d[6].set_word(remaining)
+                        if remaining != 0xFFFF {
+                            m.charge(70)
+                            continue
+                        }
+                        m.charge(98)
+                        break
+                    }
+                    let left_in_d0 = m.cpu.d[0].word()
+                    m.flags_move(left_in_d0)
+                    m.charge(28)
+                    if left_in_d0 == 0 {
+                        m.charge(70)
+                        m.sync(0x00566E)?
+                        let at_a4_10 = m.cpu.a[4].long()
+                        m.cpu.a[3].set_long(m.cpu.a[3].long().wrapping_add(4))
+                        m.cpu.a[4].set_long(at_a4_10.wrapping_add(0x1A))
+                        m.charge(56 + 56 + 70)
+                        continue
+                    }
+                    let value = m.cpu.a[4].long()
+                    let at_a6 = m.cpu.a[6].long()
+                    let place_4A = at_a6.wrapping_add(0x4A)
+                    write_long(mut m, place_4A, value)
+                    let at_a4_11 = m.cpu.a[4].long()
+                    let item = read_long(mut m, at_a4_11)
+                    write_long(mut m, level_layout_entry.ROUTINE.of(at_a6), item)
+                    let at_a4_12 = at_a4_11.wrapping_add(4)
+                    let item = read_word(mut m, at_a4_12)
+                    let place_20 = at_a6.wrapping_add(0x20)
+                    write_word(mut m, place_20, item)
+                    let at_a4_13 = at_a4_12.wrapping_add(2)
+                    let item = read_word(mut m, at_a4_13)
+                    let place_24 = at_a6.wrapping_add(0x24)
+                    write_word(mut m, place_24, item)
+                    let at_a4_14 = at_a4_13.wrapping_add(2)
+                    let item = read_long(mut m, at_a4_14)
+                    write_long(mut m, camera_window_object.CAMERA_X_MAX.of(at_a6), item)
+                    m.cpu.a[4].set_long(at_a4_14.wrapping_add(4))
+                    m.flags_move(item)
+                    m.charge(56 + 112 + 140 + 112 + 112 + 168)
+                    m.sync(0x005642)?
+                    let at_a4_15 = at_a4_14.wrapping_add(4)
+                    let item = read_long(mut m, at_a4_15)
+                    write_long(mut m, camera_window_object.CAMERA_Y_MIN.of(at_a6), item)
+                    let at_a4_16 = at_a4_15.wrapping_add(4)
+                    let item = read_word(mut m, at_a4_16)
+                    let place_0E = at_a6.wrapping_add(0x0E)
+                    write_word(mut m, place_0E, item)
+                    let at_a3_5 = m.cpu.a[3].long()
+                    let routine_3 = level_layout_entry.ROUTINE.read(mut m, at_a3_5)
+                    let place_36 = at_a6.wrapping_add(0x36)
+                    write_word(mut m, place_36, routine_3)
+                    level_layout_entry.ROUTINE.write(mut m, at_a3_5, 0)
+                    let wide_at_a3 = at_a3_5.to_u16()
+                    object_slot.SPAWN_STATE_SLOT.write(mut m, at_a6, wide_at_a3)
+                    let at_a4_17 = at_a4_16.wrapping_add(2)
+                    m.cpu.a[3].set_long(at_a3_5.wrapping_add(4))
+                    m.cpu.a[4].set_long(at_a4_17.wrapping_add(8))
+                    m.flags_move(wide_at_a3)
+                    m.charge(168 + 112 + 112 + 84 + 84 + 56 + 56 + 70)
+                    continue
+                }
+                let flags = level_stream_record.FLAGS.read(mut m, at_a4)
+                m.flags_move(flags)
+                m.charge(70 + 84)
+                if flags.to_i8() >= 0 {
+                    level_layout_entry.ROUTINE.write(mut m, at_a3, 1)
+                    m.flags_move(1u16)
+                    m.charge(56 + 84 + 70)
+                } else {
+                    m.charge(70)
+                }
+                m.sync(0x00566E)?
+                m.cpu.a[3].set_long(at_a3.wrapping_add(4))
+                m.cpu.a[4].set_long(at_a4.wrapping_add(0x1A))
+                m.charge(56 + 56 + 70)
+                continue
+            }
+            m.flags_move(routine)
+            m.charge(70 + 28)
+            if routine == 0 {
+                let flags = level_stream_record.FLAGS.read(mut m, at_a4)
+                m.flags_move(flags)
+                m.charge(70 + 84)
+                if flags.to_i8() >= 0 {
+                    level_layout_entry.ROUTINE.write(mut m, at_a3, 1)
+                    m.flags_move(1u16)
+                    m.charge(56 + 84 + 70)
+                } else {
+                    m.charge(70)
+                }
+                m.sync(0x00566E)?
+                m.cpu.a[3].set_long(at_a3.wrapping_add(4))
+                m.cpu.a[4].set_long(at_a4.wrapping_add(0x1A))
+                m.charge(56 + 56 + 70)
+                continue
+            }
+            m.charge(56)
+            if routine.to_i16() >= 0 {
+                m.charge(70)
+                m.sync(0x00566E)?
+                m.cpu.a[3].set_long(at_a3.wrapping_add(4))
+                m.cpu.a[4].set_long(at_a4.wrapping_add(0x1A))
+                m.charge(56 + 56 + 70)
+                continue
+            }
+            level_layout_entry.ROUTINE.write(mut m, at_a3, 0x0101)
+            m.flags_move(0x0101u16)
+            m.charge(56 + 84 + 70)
+            m.sync(0x00560E)?
+            let flags = level_stream_record.FLAGS.read(mut m, at_a4)
+            let new_flags = flags & 0x0F
+            let place_18 = at_a4.wrapping_add(0x18)
+            let byte_18 = read_byte(mut m, place_18)
+            m.cpu.d[6].set_long(byte_18.to_u32())
+            m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS).wrapping_add(sign_extended(new_flags.to_u16())))
+            m.flags_move(byte_18)
+            m.charge(28 + 84 + 56 + 56 + 56 + 84)
+            while true {
+                m.sync(0x005622)?
+                m.charge(140)
+                m.call(code.OBJECT_ALLOC, 0x005628)?
+                let remaining = m.cpu.d[6].word().wrapping_sub(1)
+                m.cpu.d[6].set_word(remaining)
+                if remaining != 0xFFFF {
+                    m.charge(70)
+                    continue
+                }
+                m.charge(98)
+                break
+            }
+            let left_in_d0 = m.cpu.d[0].word()
+            m.flags_move(left_in_d0)
+            m.charge(28)
+            if left_in_d0 == 0 {
+                m.charge(70)
+                m.sync(0x00566E)?
+                let at_a4 = m.cpu.a[4].long()
+                m.cpu.a[3].set_long(m.cpu.a[3].long().wrapping_add(4))
+                m.cpu.a[4].set_long(at_a4.wrapping_add(0x1A))
+                m.charge(56 + 56 + 70)
+                continue
+            }
+            let value = m.cpu.a[4].long()
+            let at_a6 = m.cpu.a[6].long()
+            let place_4A = at_a6.wrapping_add(0x4A)
+            write_long(mut m, place_4A, value)
+            let at_a4 = m.cpu.a[4].long()
+            let item = read_long(mut m, at_a4)
+            write_long(mut m, level_layout_entry.ROUTINE.of(at_a6), item)
+            let at_a4_18 = at_a4.wrapping_add(4)
+            let item = read_word(mut m, at_a4_18)
+            let place_20 = at_a6.wrapping_add(0x20)
+            write_word(mut m, place_20, item)
+            let at_a4 = at_a4_18.wrapping_add(2)
+            let item = read_word(mut m, at_a4)
+            let place_24 = at_a6.wrapping_add(0x24)
+            write_word(mut m, place_24, item)
+            let at_a4_19 = at_a4.wrapping_add(2)
+            let item = read_long(mut m, at_a4_19)
+            write_long(mut m, camera_window_object.CAMERA_X_MAX.of(at_a6), item)
+            m.cpu.a[4].set_long(at_a4_19.wrapping_add(4))
+            m.flags_move(item)
+            m.charge(56 + 112 + 140 + 112 + 112 + 168)
+            m.sync(0x005642)?
+            let at_a4 = at_a4_19.wrapping_add(4)
+            let item = read_long(mut m, at_a4)
+            write_long(mut m, camera_window_object.CAMERA_Y_MIN.of(at_a6), item)
+            let at_a4_20 = at_a4.wrapping_add(4)
+            let item = read_word(mut m, at_a4_20)
+            let place_0E = at_a6.wrapping_add(0x0E)
+            write_word(mut m, place_0E, item)
+            let at_a3_7 = m.cpu.a[3].long()
+            let routine_4 = level_layout_entry.ROUTINE.read(mut m, at_a3_7)
+            let place_36 = at_a6.wrapping_add(0x36)
+            write_word(mut m, place_36, routine_4)
+            level_layout_entry.ROUTINE.write(mut m, at_a3_7, 0)
+            let wide_at_a3 = at_a3_7.to_u16()
+            object_slot.SPAWN_STATE_SLOT.write(mut m, at_a6, wide_at_a3)
+            let at_a4 = at_a4_20.wrapping_add(2)
+            m.cpu.a[3].set_long(at_a3_7.wrapping_add(4))
+            m.cpu.a[4].set_long(at_a4.wrapping_add(8))
+            m.flags_move(wide_at_a3)
+            m.charge(168 + 112 + 112 + 84 + 84 + 56 + 56 + 70)
+            continue
+        }
+        m.flags_cmp(routine, 0xFFFF)
+        m.charge(70)
+        m.sync(0x00566E)?
+        let at_a4 = m.cpu.a[4].long()
+        m.cpu.a[3].set_long(at_a3.wrapping_add(4))
+        m.cpu.a[4].set_long(at_a4.wrapping_add(0x1A))
+        m.charge(56 + 56 + 70)
+    }
+    m.charge(112)
+    m.rts()
+}

@@ -1,0 +1,38 @@
+namespace game
+
+pub fn script_object_update_by_kind_slot_08_blend_palette_when_bit_set(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x055844)?
+
+    let object = m.cpu.a[0].long()
+    let slot_nibble = script_object.SLOT_NIBBLE.read(mut m, object)
+    let rotated = slot_nibble << 3 | slot_nibble >> 5
+    let bit = rotated & 7
+    let mask = 1u8 << bit
+    let level_scene_slot_bits = LEVEL_SCENE_SLOT_BITS.read(mut m)
+    LEVEL_SCENE_SLOT_BITS.write(mut m, level_scene_slot_bits & ~mask)
+    m.flags_move(rotated)
+    m.cpu.c.set(slot_nibble >> 5 & 1 != 0)
+    m.cpu.z.set(level_scene_slot_bits & mask == 0)
+    m.cpu.d[0].set_long(rotated.to_u32())
+    m.charge(70 + 28 + 84 + 42 + 42 + 112)
+    if level_scene_slot_bits & mask == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 70)
+    m.sync(0x055DC8)?
+    let slot_nibble = script_object.SLOT_NIBBLE.read(mut m, object)
+    let third_end = read_long(mut m, blend_object.THIRD_END.of(object))
+    let acceleration_x = read_long(mut m, accelerating_script_object.ACCELERATION_X.of(object))
+    let step_count = script_object.STEP_COUNT.read(mut m, object)
+    m.cpu.d[0].set_long(slot_nibble.to_u32())
+    m.cpu.d[1].set_long(step_count.to_u32())
+    m.cpu.a[1].set_long(short_address(PALETTE_BUFFER).wrapping_add(slot_nibble.to_u32()))
+    m.cpu.a[3].set_long(third_end)
+    m.cpu.a[4].set_long(acceleration_x)
+    m.flags_move(step_count)
+    m.charge(28 + 84 + 56 + 56 + 112 + 112 + 28 + 84 + 140)
+    m.call(code.PALETTE_BLEND_ONE_LINE, 0x055DE8)?
+    m.charge(112)
+    m.rts()
+}

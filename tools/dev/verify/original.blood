@@ -11,6 +11,8 @@ pub struct Original {
     pub names: Map<i64, str>
     /// Those in db/impossible.txt.
     pub impossible: Vec<Edge>
+    /// Those in db/ports.txt.
+    pub ports: Vec<PassedPort>
 }
 
 pub fn failed(move error: translator.Error) -> dev.Failure { dev.Failure { message: error.message } }
@@ -18,6 +20,7 @@ pub fn failed(move error: translator.Error) -> dev.Failure { dev.Failure { messa
 pub fn Original.read() -> Original needs { std.sys.Fs } fails { dev.Failure } {
     let rom = dev.system.read("rom/ristar.md")?
     let impossible = impossible_edges()?
+    let ports = passed_ports()?
     let listed_names = dev.system.read_text("db/names/functions.txt")?
     try {
         let database = translator.Database.from_repository(".")?
@@ -28,12 +31,16 @@ pub fn Original.read() -> Original needs { std.sys.Fs } fails { dev.Failure } {
             if fields.len() > 1 { names.insert(translator.parse_hex(fields[0])?, fields[1].clone()) }
         }
         let sync = translator.sync_lists(database.replacements)?
-        Original { rom, database, program, sync, names, impossible }
+        Original { rom, database, program, sync, names, impossible, ports }
     } catch { error => fail failed(move error) }
 }
 
 pub fn Original.code(original: Original) -> Code fails { dev.Failure } {
     Code.new(original.program, original.database) catch { error => fail failed(move error) }
+}
+
+pub fn Original.checkable(original: Original, code: Code) -> Checkable {
+    Checkable.new(code, original.rom.len(), original.ports)
 }
 
 /// Prints the functions that can be converted now, easiest first.
@@ -43,7 +50,7 @@ pub fn print_next(most: str) needs { std.sys.Fs, std.sys.Stdio } fails { dev.Fai
     let code = original.code()?
     let done: Set<i64> = []
     for entry in original.sync.keys_view() { done.insert(entry) }
-    Checkable.new(code, original.rom.len()).print_next(done, original.names, most)?
+    original.checkable(code).print_next(done, original.names, most)?
 }
 
 /// Prints where a function may let an interrupt in, and how long it runs between those points.
@@ -51,7 +58,7 @@ pub fn print_sync_points(entry: str) needs { std.sys.Fs, std.sys.Stdio } fails {
     let original = Original.read()?
     let entry = translator.parse_hex(entry) catch { error => fail failed(move error) }
     let code = original.code()?
-    let problems = Checkable.new(code, original.rom.len()).problems(entry)
+    let problems = original.checkable(code).problems(entry)
     let .Some(function) = code.function(entry) else { fail dev.Failure { message: "not eligible: ${problems[0]}" } }
     if !problems.is_empty() { fail dev.Failure { message: "not eligible: ${std.text.join(problems, "; ")}" } }
     let name = original.names.get_cloned(entry) ?? "-"

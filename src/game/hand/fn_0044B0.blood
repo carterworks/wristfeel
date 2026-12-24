@@ -1,0 +1,8 @@
+namespace game
+
+pub fn hint_default_rte(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0044B0)?
+
+    m.charge(140)
+    m.rte()?
+}

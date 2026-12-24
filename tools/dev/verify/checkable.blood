@@ -1,18 +1,17 @@
-/// Which functions the harness can check: it runs one function alone, with ROM and RAM but no hardware.
+/// Which functions the harness can check: it runs one function alone, with ROM, RAM and ports but nothing behind those.
 namespace dev.verify
 
 pub struct Checkable {
     code: view Code
     rom_size: u32
-    /// For each function, how it may reach the hardware, if it may.
-    hardware: Vec<Option<str>>
+    pub ports: Ports
 }
 
 @derive(Copy, Eq, Ord)
 priv struct Row { insns: u64, loops: u64, memory: u64, bytes: u32, entry: i64 }
 
-pub fn Checkable.new(code: Code, rom_size: u64) -> Checkable {
-    Checkable { code, rom_size: rom_size.to_u32(), hardware: hardware_accesses(code) }
+pub fn Checkable.new(code: Code, rom_size: u64, passed: Vec<PassedPort>) -> Checkable {
+    Checkable { code, rom_size: rom_size.to_u32(), ports: ports_of(code, passed) }
 }
 
 /// Why the harness cannot check `entry`: empty when it can.
@@ -25,28 +24,27 @@ pub fn Checkable.problems(checkable: Checkable, entry: i64) -> Vec<str> {
     for exit in function.exits {
         let site = translator.hex06(exit.site)
         match exit.kind {
-            .Tail | .Return(.Rts) => {}
+            .Tail | .Return(.Rts) | .Return(.Rte) => {}
             .Jump => {
                 if exit.target is .Some(target) {
                     problems.push("exit $site is a jump to ${translator.hex06(target)}, not an entry")
                 }
             }
-            .Return(_) | .Trap | .Stop => problems.push("exit $site is not rts"),
+            .Return(_) | .Trap | .Stop => problems.push("exit $site is no return"),
         }
     }
     for insn in function.body.insns { checkable.add_problems(insn, mut problems) }
-    if checkable.hardware[place] is .Some(why) { problems.push("may access C00000-DFFFFF ($why)") }
     problems
 }
 
 priv fn Checkable.add_problems(checkable: Checkable, insn: translator.Insn, mut problems: Vec<str>) {
     let address = translator.hex06(insn.addr)
-    if insn.op is .MoveToSr | .OriSr | .AndiSr | .EoriSr | .Rte | .Reset { problems.push("contains ${insn.op.name()}") }
+    if insn.op is .Reset | .Stop { problems.push("contains ${insn.op.name()}") }
     for operand in operands(insn) {
         let place = operand.value & 0xFF_FFFF
         let is_absolute = operand.mode is .Absw | .Absl | .Pcdisp | .Pcindex
-        if is_absolute && place >= checkable.rom_size && place < RAM_START {
-            problems.push("absolute address ${translator.hex06(place.to_i64())} of $address is outside ROM/RAM")
+        if is_absolute && place >= checkable.rom_size && place < RAM_START && !compare.is_port(place) {
+            problems.push("absolute address ${translator.hex06(place.to_i64())} of $address is outside ROM, RAM and ports")
         }
     }
     let written = insn.dst ?? return

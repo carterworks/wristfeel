@@ -1,0 +1,14 @@
+namespace game
+
+pub fn level_object_stream_set_end(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let at_a4 = m.cpu.a[4].long()
+    let at_a3 = m.cpu.a[3].long()
+    LEVEL_STREAM_END_RECORD.write(mut m, at_a4.wrapping_sub(0x1A))
+    let value = at_a3.wrapping_sub(4).to_u16()
+    LEVEL_STREAM_END_ENTRY.write(mut m, value)
+    m.cpu.a[3].set_long(at_a3.wrapping_sub(4))
+    m.cpu.a[4].set_long(at_a4.wrapping_sub(0x1A))
+    m.flags_move(value)
+    m.charge(56 + 56 + 112 + 84 + 70 + 112)
+    m.rts()
+}

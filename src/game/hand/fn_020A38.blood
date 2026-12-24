@@ -1,0 +1,56 @@
+namespace game
+
+pub fn routine_78_state_1c_grabbed_wait_then_return(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x020A38)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return patrol_object_grabbed_at_spawn_point(mut m)?
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.charge(70 + 112)
+    if blink_mask.to_i16() >= 0x40 {
+        level_object.STATE.write(mut m, object, 0x0C)
+        m.flags_move(0x0Cu8)
+        m.charge(70 + 112)
+        return routine_78_face_forward_and_move(mut m)?
+    }
+    m.flags_cmp(blink_mask, 0x14)
+    m.charge(56 + 112)
+    if blink_mask != 0x14 {
+        m.charge(70)
+        return routine_78_face_forward_and_move(mut m)?
+    }
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x020BB6)?
+    let object = m.cpu.a[0].long()
+    if m.cpu.z.is_set() {
+        write_byte(mut m, object_slot.BLINK_MASK.of(object), 0x13)
+        m.flags_move(0x13u8)
+        m.charge(56 + 112 + 70)
+        return routine_78_face_forward_and_move(mut m)?
+    }
+    let next = object_slot.NEXT.read(mut m, object)
+    let at_a1 = sign_extended(next)
+    write_word(mut m, at_a1, 0x80)
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0200)
+    let x = level_object.X.read(mut m, object)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, x)
+    let y = level_object.Y.read(mut m, object)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, y)
+    let place_24 = at_a6.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    write_word(mut m, place_24, word_24.wrapping_sub(0x0C))
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_sub(word_24, 0x0C)
+    m.charge(70 + 84 + 84 + 84 + 140 + 140 + 140 + 70)
+    routine_78_face_forward_and_move(mut m)?
+}

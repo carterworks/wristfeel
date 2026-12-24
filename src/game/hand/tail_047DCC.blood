@@ -1,0 +1,20 @@
+namespace game
+
+pub fn routine_17c_return_to_wait(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x047DCC)?
+    let object = m.cpu.a[0].long()
+    let subphase = read_word(mut m, level_object.SUBPHASE.of(object))
+    let at_a1 = sign_extended(subphase)
+    let first_byte = read_byte(mut m, at_a1)
+    m.flags_move(first_byte)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(84 + 56)
+    if first_byte != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    level_object.STATE.write(mut m, object, 4)
+    m.flags_move(4u8)
+    m.charge(56 + 112 + 112)
+    m.rts()
+}

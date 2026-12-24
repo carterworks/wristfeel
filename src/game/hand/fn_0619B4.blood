@@ -1,0 +1,39 @@
+namespace game
+
+pub fn vint_handler_split_with_line_scroll(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0619B4)?
+
+    m.charge(126)
+    m.call(code.VINT_SCROLL_SPLIT, 0x0619B8)?
+    hint_trampoline_layout.TARGET.write(mut m, HINT_TRAMPOLINE, 0x0619F2)
+    m.flags_move(0x0619F2u32)
+    m.charge(168)
+    m.sync(0x0619C0)?
+    VDP_CONTROL.write_long(mut m, 0x4000_0010)
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    let hint_scroll_value = HINT_SCROLL_VALUE.read(mut m)
+    let new_camera_y = camera_y.wrapping_sub(hint_scroll_value)
+    m.cpu.d[0].set_word(new_camera_y)
+    m.flags_sub(camera_y, hint_scroll_value)
+    m.charge(196 + 84 + 84)
+    m.sync(0x0619D2)?
+    VDP_DATA.write_word(mut m, new_camera_y)
+    m.flags_move(new_camera_y)
+    m.charge(112)
+    m.sync(0x0619D8)?
+    VDP_CONTROL.write_word(mut m, 0x8A80)
+    let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+    let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+    let new_low_byte_of_vdp_register_shadow = vdp_register_shadow_02.to_u8() | 0x40
+    m.cpu.d[0].set_word(vdp_register_shadow_02)
+    m.cpu.d[0].set_byte(new_low_byte_of_vdp_register_shadow)
+    m.cpu.a[6].set_long(VDP_CONTROL.address)
+    m.flags_move(new_low_byte_of_vdp_register_shadow)
+    m.charge(140 + 84 + 84 + 56)
+    m.sync(0x0619EE)?
+    let low_byte_of_vdp_register_shadow = m.cpu.d[0].word()
+    VDP_CONTROL.write_word(mut m, low_byte_of_vdp_register_shadow)
+    m.flags_move(low_byte_of_vdp_register_shadow)
+    m.charge(56 + 112)
+    m.rts()
+}

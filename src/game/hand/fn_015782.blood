@@ -1,0 +1,78 @@
+namespace game
+
+pub fn player_apply_pull_velocity(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x015782)?
+
+    let player = m.cpu.a[0].long()
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, player)
+    m.refresh_skip(84 + 56)
+    m.cpu.d[0].set_word(velocity_x)
+    m.push(m.cpu.d[0].long())
+    let next = player_object_layout.NEXT.read(mut m, player)
+    let at_a1 = sign_extended(next)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, at_a1)
+    m.cpu.d[1].set_word(velocity_x)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(84 + 56 + 56 + 84 + 84)
+    if velocity_x != 0 {
+        let velocity_x_3 = object_slot.VELOCITY_X.read(mut m, player)
+        let new_velocity_x = velocity_x.wrapping_add(velocity_x_3)
+        m.flags_add(velocity_x, velocity_x_3)
+        m.cpu.d[1].set_word(new_velocity_x)
+        m.charge(56 + 84)
+        if new_velocity_x.to_i16() < 0 {
+            m.charge(70 + 56)
+            if new_velocity_x.to_i16() > -0x0200 {
+                m.charge(70)
+                return player_apply_pull_velocity_clamped(mut m)?
+            }
+            m.cpu.d[1].set_word(0xFE00)
+            m.charge(56 + 56)
+            return player_apply_pull_velocity_clamped(mut m)?
+        }
+        m.charge(56 + 56)
+        if new_velocity_x.to_i16() < 0x0200 {
+            m.charge(70)
+            return player_apply_pull_velocity_clamped(mut m)?
+        }
+        m.cpu.d[1].set_word(0x0200)
+        m.charge(56 + 56 + 70)
+        return player_apply_pull_velocity_clamped(mut m)?
+    }
+    m.flags_move(velocity_x)
+    m.charge(70)
+    m.sync(0x0157B4)?
+    let place_13 = at_a1.wrapping_add(0x13)
+    let byte_13 = read_byte(mut m, place_13)
+    let negative_byte = negated(byte_13.wrapping_add(0x10).to_u16())
+    let position_y = object_slot.POSITION_Y.read(mut m, at_a1)
+    write_long(mut m, player_object_layout.Y.of(player), position_y)
+    let y = player_object_layout.Y.read(mut m, player)
+    player_object_layout.Y.write(mut m, player, y.wrapping_add(negative_byte))
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, at_a1)
+    object_slot.VELOCITY_Y.write(mut m, player, velocity_y)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, player)
+    m.flags_add(y, negative_byte)
+    m.flags_move(velocity_x)
+    m.cpu.d[0].set_long(velocity_y.to_u32())
+    m.cpu.d[1].set_long(position_y)
+    m.charge(28 + 84 + 56 + 28 + 112 + 112 + 112 + 84 + 84 + 84)
+    if velocity_x != 0 {
+        m.charge(56 + 126)
+        m.call(code.OBJECT_APPLY_LIMITS, 0x0157DE)?
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0157DE)?
+    let player = m.cpu.a[0].long()
+    m.refresh_skip(56)
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_long(mut m, at_a7)
+    let wide_saved = saved.to_u16()
+    object_slot.VELOCITY_X.write(mut m, player, wide_saved)
+    m.cpu.d[0].set_long(saved)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(4))
+    m.flags_move(wide_saved)
+    m.charge(56 + 84 + 84 + 112)
+    m.rts()
+}

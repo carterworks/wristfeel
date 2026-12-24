@@ -1,0 +1,74 @@
+namespace game
+
+pub fn pad_port_detect_6button(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0044B2)?
+
+    let object = m.cpu.a[0].long()
+    m.refresh_skip(168)
+    m.push(m.cpu.a[1].long())
+    m.push(m.cpu.d[2].long())
+    m.push(m.cpu.d[1].long())
+    m.cpu.a[1].set_long(PAD_DETECT_SEQUENCE)
+    m.charge(168 + 56 + 56)
+    m.sync(0x0044BA)?
+    let data = pad_io_port.DATA.read(mut m, PAD_DETECT_SEQUENCE)
+    let port = object.wrapping_add(6)
+    write_port_byte(mut m, port, data)
+    m.cpu.d[0].set_long(0)
+    m.cpu.d[1].set_long(8)
+    m.flags_move(8u32)
+    m.charge(112 + 28 + 28)
+    while true {
+        m.sync(0x0044C2)?
+        let object = m.cpu.a[0].long()
+        let at_a1 = m.cpu.a[1].long()
+        let item = read_byte(mut m, at_a1)
+        write_port_byte(mut m, object, item)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(1))
+        m.flags_move(item)
+        m.charge(84 + 28 + 28 + 28 + 28 + 28 + 28 + 28 + 28)
+        m.sync(0x0044D4)?
+        let answer = read_port_byte(mut m, object)
+        let at_a1_2 = at_a1.wrapping_add(1)
+        let item = read_byte(mut m, at_a1_2)
+        let new_answer = answer & item
+        m.cpu.d[2].set_byte(new_answer)
+        m.cpu.a[1].set_long(at_a1_2.wrapping_add(1))
+        m.charge(56 + 56)
+        if new_answer != 0 {
+            m.cpu.d[0].set_byte(m.cpu.d[0].byte() | m.cpu.d[1].byte())
+            m.charge(56 + 28)
+        } else {
+            m.charge(70)
+        }
+        let value = m.cpu.d[1].byte()
+        let shifted = value >> 1
+        m.flags_move(shifted)
+        m.cpu.c.set(value & 1 != 0)
+        m.cpu.x.set(value & 1 != 0)
+        m.cpu.d[1].set_byte(shifted)
+        m.charge(42 + 14)
+        if shifted == 0 {
+            m.charge(56)
+            break
+        }
+        m.charge(70)
+    }
+    m.sync(0x0044E0)?
+    let port = m.cpu.a[0].long().wrapping_add(6)
+    write_port_byte(mut m, port, 0)
+    m.refresh_skip(112 + 168)
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_long(mut m, at_a7)
+    let next = at_a7.wrapping_add(4)
+    let saved_2 = read_long(mut m, next)
+    let next_2 = next.wrapping_add(4)
+    let saved_3 = read_long(mut m, next_2)
+    m.cpu.d[1].set_long(saved)
+    m.cpu.d[2].set_long(saved_2)
+    m.cpu.a[1].set_long(saved_3)
+    m.cpu.a[7].set_long(next_2.wrapping_add(4))
+    m.flags_move(0u8)
+    m.charge(112 + 168 + 84 + 112)
+    m.rts()
+}

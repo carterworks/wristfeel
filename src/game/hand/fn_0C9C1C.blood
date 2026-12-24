@@ -1,0 +1,16 @@
+namespace game
+
+pub fn sound_psg_mute_channel(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9C1C)?
+
+    let channel_register = sound_channel.CHANNEL_REGISTER.read(mut m, m.cpu.a[5].long())
+    let new_channel_register = channel_register | 0x1F
+    m.cpu.d[0].set_byte(new_channel_register)
+    m.flags_move(new_channel_register)
+    m.charge(84 + 56)
+    m.sync(0x0C9C24)?
+    PSG.write_byte(mut m, new_channel_register)
+    m.flags_move(new_channel_register)
+    m.charge(112 + 112)
+    m.rts()
+}

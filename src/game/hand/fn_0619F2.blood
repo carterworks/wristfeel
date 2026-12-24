@@ -1,0 +1,27 @@
+namespace game
+
+pub fn hint_scanline_vsram(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0619F2)?
+
+    m.charge(140)
+    m.set_status(m.status() | 0x0700, 0x0619F6)?
+    m.sync(0x0619F6)?
+    VDP_CONTROL.write_long(mut m, 0x4000_0010)
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    let hint_scroll_value = HINT_SCROLL_VALUE.read(mut m)
+    let new_camera_y = camera_y.wrapping_add(hint_scroll_value)
+    m.cpu.d[0].set_word(new_camera_y)
+    m.flags_add(camera_y, hint_scroll_value)
+    m.charge(196 + 84 + 84)
+    m.sync(0x061A08)?
+    VDP_DATA.write_word(mut m, new_camera_y)
+    hint_trampoline_layout.TARGET.write(mut m, HINT_TRAMPOLINE, 0x44B0)
+    m.flags_move(0x44B0u32)
+    m.charge(112 + 168)
+    m.sync(0x061A16)?
+    m.charge(140)
+    m.set_status(m.status() & 0xF8FF, 0x061A1A)?
+    m.sync(0x061A1A)?
+    m.charge(140)
+    m.rte()?
+}

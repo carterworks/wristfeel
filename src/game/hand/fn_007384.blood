@@ -1,0 +1,25 @@
+namespace game
+
+priv const LIST_FOR_SPRITE_BUFFER_FLUSH_ROWS: u32 = 0x7420
+priv const LIST_FOR_SPRITE_BUFFER_FLUSH_ROWS_2: u32 = 0x7496
+
+pub fn vdp_upload_tilemap_requests(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x007384)?
+
+    m.cpu.d[3].set_word(0x80)
+    m.cpu.d[4].set_long(3)
+    m.cpu.d[5].set_word(0xEFFF)
+    m.cpu.d[6].set_word(0xFF7F)
+    m.cpu.a[2].set_long(LIST_FOR_SPRITE_BUFFER_FLUSH_ROWS)
+    m.cpu.a[3].set_long(short_address(PLANE_A_ROW_REQUEST))
+    m.cpu.a[4].set_long(short_address(PLANE_A_COLUMN_REQUEST))
+    m.cpu.a[5].set_long(VDP_DATA.address)
+    m.flags_move(0x80u16)
+    m.charge(84 + 56 + 56 + 56 + 56 + 28 + 56 + 84 + 126)
+    m.call(code.SPRITE_BUFFER_FLUSH_ROWS, 0x0073A8)?
+    m.cpu.a[2].set_long(LIST_FOR_SPRITE_BUFFER_FLUSH_ROWS_2)
+    m.cpu.a[3].set_long(short_address(PLANE_B_ROW_REQUEST))
+    m.cpu.a[4].set_long(short_address(PLANE_B_COLUMN_REQUEST))
+    m.charge(56 + 56 + 84)
+    m.jump(code.SPRITE_BUFFER_FLUSH_ROWS, 0x0073B0)
+}

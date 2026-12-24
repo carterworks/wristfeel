@@ -1,0 +1,28 @@
+namespace game
+
+pub fn vram_clear(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004CAC)?
+
+    VDP_CONTROL.write_long(mut m, 0xC000_0000)
+    m.cpu.d[0].set_long(0x3F)
+    m.flags_move(0x3Fu32)
+    m.charge(196 + 28)
+    while true {
+        m.sync(0x004CB8)?
+        VDP_DATA.write_word(mut m, 0)
+        let remaining = m.cpu.d[0].word().wrapping_sub(1)
+        m.flags_move(0u16)
+        m.cpu.d[0].set_word(remaining)
+        m.charge(140)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.cpu.d[0].set_word(0xA800)
+    m.cpu.d[2].set_long(0)
+    m.flags_move(0xA800u16)
+    m.charge(28 + 56 + 84)
+    m.jump(code.VDP_FILL_RECT_ZERO, 0x004CCA)
+}

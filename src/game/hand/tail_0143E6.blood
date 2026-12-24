@@ -1,0 +1,38 @@
+namespace game
+
+pub fn nametable_cell_quad_store_swapped_both(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0143E6)?
+    let passed_d0 = m.cpu.d[0].long()
+    let at_a6 = m.cpu.a[6].long()
+    write_port_long(mut m, at_a6, passed_d0)
+    let at_a2 = m.cpu.a[2].long()
+    let place_04 = at_a2.wrapping_add(4)
+    let long_04 = read_long(mut m, place_04)
+    let new_long = long_04 ^ m.cpu.d[1].long()
+    let swapped = new_long << 16 | new_long >> 16
+    m.cpu.d[4].set_long(swapped)
+    m.flags_move(swapped)
+    m.charge(84 + 112 + 56 + 28)
+    m.sync(0x0143F0)?
+    let at_a5 = m.cpu.a[5].long()
+    write_port_long(mut m, at_a5, swapped)
+    let passed_d7 = m.cpu.d[7].long()
+    let passed_d0 = m.cpu.d[0].long()
+    let new_passed_d0 = passed_d0.wrapping_add(passed_d7)
+    m.cpu.d[0].set_long(new_passed_d0)
+    m.flags_add(passed_d0, passed_d7)
+    m.charge(84 + 56)
+    m.sync(0x0143F4)?
+    write_port_long(mut m, at_a6, new_passed_d0)
+    let first_long = read_long(mut m, at_a2)
+    let new_first_long = first_long ^ m.cpu.d[1].long()
+    let swapped = new_first_long << 16 | new_first_long >> 16
+    m.cpu.d[4].set_long(swapped)
+    m.flags_move(swapped)
+    m.charge(84 + 84 + 56 + 28)
+    m.sync(0x0143FC)?
+    write_port_long(mut m, at_a5, swapped)
+    m.flags_move(swapped)
+    m.charge(84 + 112)
+    m.rts()
+}

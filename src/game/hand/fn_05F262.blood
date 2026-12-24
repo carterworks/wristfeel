@@ -1,0 +1,65 @@
+namespace game
+
+priv const SCRIPT_05F262: u32 = 0x05F2DE
+priv const SCRIPT_2_05F262: u32 = 0x05F300
+
+pub fn level_object_slot_30_start_with_text(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05F262)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    let gameplay_shared_counter_0 = GAMEPLAY_SHARED_COUNTER_0.read(mut m)
+    let at_a2 = sign_extended(gameplay_shared_counter_0)
+    let place_0E = at_a2.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x46C3)
+    let level_scene_offset_source_object_place = LEVEL_SCENE_OFFSET_SOURCE_OBJECT.address + 1
+    write_byte(mut m, level_scene_offset_source_object_place, 0)
+    LEVEL_SCENE_EVENT_FLAG.write(mut m, 0)
+    LEVEL_SCENE_DISMISS_FLAG.write(mut m, 0)
+    m.cpu.a[2].set_long(at_a2)
+    m.cpu.a[4].set_long(SCRIPT_05F262)
+    m.flags_add(state, 4)
+    m.flags_move(0u8)
+    m.charge(112 + 84 + 112 + 112 + 112 + 112 + 56 + 126)
+    m.call(code.TEXT_OBJECT_FROM_DESCRIPTOR_AFTER_STRING, 0x05F28A)?
+    m.cpu.a[4].set_long(SCRIPT_2_05F262)
+    m.charge(56 + 126)
+    m.call(code.TEXT_OBJECT_FROM_DESCRIPTOR_AFTER_STRING, 0x05F292)?
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x05F29C)?
+    let object = m.cpu.a[0].long()
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x64)
+    let place_40 = at_a6.wrapping_add(0x40)
+    write_word(mut m, place_40, 0)
+    let password_flags = PASSWORD_FLAGS.read(mut m)
+    m.flags_move(0x05F330u32)
+    m.cpu.z.set(password_flags & 1 == 0)
+    m.cpu.d[0].set_long(0x05F330)
+    m.charge(84 + 112 + 84 + 112)
+    if password_flags & 1 != 0 {
+        m.cpu.d[0].set_long(0x05F33A)
+        m.flags_move(0x05F33Au32)
+        m.charge(56 + 84)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x05F2BA)?
+    let value = m.cpu.d[0].long()
+    let place_42 = at_a6.wrapping_add(0x42)
+    write_long(mut m, place_42, value)
+    let place_1C = at_a6.wrapping_add(0x1C)
+    write_long(mut m, place_1C, 0xFF2000)
+    let place_12 = at_a6.wrapping_add(0x12)
+    write_byte(mut m, place_12, 1)
+    let place_13 = at_a6.wrapping_add(0x13)
+    write_byte(mut m, place_13, 1)
+    object_slot.SPRITE_RECORD.write(mut m, object, at_a6.to_u16())
+    let scroll_effect_requested = SCROLL_EFFECT_REQUESTED.read(mut m)
+    write_byte(mut m, SCROLL_EFFECT_CURRENT.address, scroll_effect_requested)
+    m.flags_move(scroll_effect_requested)
+    m.charge(112 + 168 + 112 + 112 + 84 + 140 + 112)
+    m.rts()
+}

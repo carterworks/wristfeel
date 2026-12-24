@@ -1,0 +1,76 @@
+namespace game
+
+priv const LEVEL_DATA_INDEX_BY_SCENE_ID_007938: u32 = 0x8124
+priv const LISTED_BY_SCENE_ID_007938: u32 = 0x7A92
+
+pub fn level_frame_scene_phase_04_choose_level_data(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x007938)?
+
+    let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+    let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+    let new_low_byte_of_vdp_register_shadow = vdp_register_shadow_02.to_u8() & 0xBF
+    m.cpu.d[0].set_word(vdp_register_shadow_02)
+    m.cpu.d[0].set_byte(new_low_byte_of_vdp_register_shadow)
+    m.cpu.a[6].set_long(VDP_CONTROL.address)
+    m.flags_move(new_low_byte_of_vdp_register_shadow)
+    m.charge(70 + 84 + 84 + 56)
+    m.sync(0x00E650)?
+    VDP_CONTROL.write_word(mut m, m.cpu.d[0].word())
+    m.cpu.d[7].set_word(0x1F)
+    m.cpu.a[1].set_long(short_address(PALETTE_BUFFER))
+    m.flags_move(0x1Fu16)
+    m.charge(56 + 56 + 56)
+    while true {
+        m.sync(0x00E65A)?
+        let at_a1 = m.cpu.a[1].long()
+        write_long(mut m, at_a1, 0)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(4))
+        m.charge(140)
+        if remaining != 0xFFFF {
+            m.flags_move(0u32)
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    SCENE_SKIP_FLAG.write(mut m, 0)
+    let scene_id = SCENE_ID.read(mut m)
+    let wide_scene_id = scene_id.to_u16()
+    let scaled_scene_id = wide_scene_id << 1
+    let at_a0 = LEVEL_DATA_INDEX_BY_SCENE_ID_007938
+    let entry = at_a0.wrapping_add(sign_extended(scaled_scene_id))
+    let listed = read_word(mut m, entry)
+    LEVEL_DATA_INDEX.write(mut m, listed)
+    m.cpu.d[0].set_long(listed.to_u32())
+    m.cpu.a[0].set_long(at_a0)
+    m.flags_add(wide_scene_id, wide_scene_id)
+    m.flags_move(listed)
+    m.charge(112 + 28 + 84 + 28 + 84 + 98 + 84)
+    m.sync(0x00E680)?
+    let scene_phase = SCENE_PHASE.read(mut m)
+    SCENE_PHASE.write(mut m, scene_phase.wrapping_add(1))
+    let scene_id = SCENE_ID.read(mut m)
+    let at_a2 = LISTED_BY_SCENE_ID_007938
+    let entry = at_a2.wrapping_add(sign_extended(scene_id.to_u16()))
+    let listed = read_byte(mut m, entry)
+    m.flags_add(scene_phase, 1)
+    m.flags_move(listed)
+    m.cpu.d[0].set_long(listed.to_u32())
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(112 + 84 + 28 + 84 + 98)
+    if listed != 0 {
+        m.charge(56 + 126)
+        m.call(code.LEVEL_SCENE_SCRIPT_A, 0x00E69A)?
+        m.charge(28)
+    } else {
+        m.charge(70)
+    }
+    SCENE_PHASE.write(mut m, 3)
+    SCENE_SKIP_FLAG.write(mut m, 1)
+    m.flags_move(1u8)
+    m.charge(112 + 112 + 112)
+    m.rts()
+}

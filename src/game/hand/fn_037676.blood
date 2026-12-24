@@ -1,0 +1,15 @@
+namespace game
+
+pub fn routine_2e8_slot_08_cycle_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x037676)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+    spawn_cycler_object.SPAWN_INDEX.write(mut m, object, 0)
+    object_slot.ANIMATION.write(mut m, object, 0x10)
+    m.flags_add(substate, 4)
+    m.charge(70 + 112 + 112 + 112 + 112)
+    routine_2e8_cycle(mut m)?
+}

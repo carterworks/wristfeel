@@ -1,0 +1,91 @@
+namespace game
+
+pub fn routine_494_slot_00_wait_to_launch_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02A1D4)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags & 0xFB)
+    level_object.STATE.write(mut m, object, 0x24)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    object_slot.FRAME.write(mut m, object, 2)
+    let x = level_object.X.read(mut m, object)
+    let x_2 = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    m.cpu.d[0].set_word(x)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.flags_cmp(x, x_2)
+    m.charge(70 + 140 + 112 + 112 + 112 + 168 + 112 + 56 + 84 + 84)
+    m.sync(0x02A3A0)?
+    if x.to_i16() >= x_2.to_i16() {
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags & 0x7F)
+        m.charge(56 + 140 + 70)
+    } else {
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags | 0x80)
+        m.charge(70 + 140)
+    }
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return routine_494_held_start(mut m)?
+    }
+    let gameplay_shared_value = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
+    level_object.Y.write(mut m, object, gameplay_shared_value)
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 0x20)
+    m.charge(70 + 140 + 112)
+    if blink_mask.to_i16() < 0x20 {
+        m.charge(70 + 70)
+        return counted_group_object_move_touch_and_draw(mut m)?
+    }
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x02A3D6)?
+    let object = m.cpu.a[0].long()
+    if m.cpu.z.is_set() {
+        m.charge(70 + 70)
+        return counted_group_object_move_touch_and_draw(mut m)?
+    }
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x049C)
+    level_object.STATE.write(mut m, object, 0x14)
+    let x = level_object.X.read(mut m, object)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, x)
+    m.flags_move(x)
+    m.charge(56 + 84 + 112 + 140)
+    m.sync(0x02A3E8)?
+    let y = level_object.Y.read(mut m, object)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, y)
+    let place_24 = at_a6.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    write_word(mut m, place_24, word_24.wrapping_sub(0x0C))
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.charge(140 + 140 + 112)
+    if flags & 0x80 == 0 {
+        let place_20 = at_a6.wrapping_add(0x20)
+        let word_20 = read_word(mut m, place_20)
+        write_word(mut m, place_20, word_20.wrapping_sub(8))
+        let place_1C = at_a6.wrapping_add(0x1C)
+        write_word(mut m, place_1C, 0xFF00)
+        m.flags_sub(word_20, 8)
+        m.flags_move(0xFF00u16)
+        m.charge(70 + 112 + 112 + 70)
+        return counted_group_object_move_touch_and_draw(mut m)?
+    }
+    let place_20 = at_a6.wrapping_add(0x20)
+    let word_20 = read_word(mut m, place_20)
+    write_word(mut m, place_20, word_20.wrapping_add(8))
+    let place_1C = at_a6.wrapping_add(0x1C)
+    write_word(mut m, place_1C, 0x0100)
+    m.flags_add(word_20, 8)
+    m.flags_move(0x0100u16)
+    m.charge(56 + 112 + 112 + 70 + 70)
+    counted_group_object_move_touch_and_draw(mut m)?
+}

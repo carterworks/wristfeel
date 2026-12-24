@@ -1,0 +1,15 @@
+namespace game
+
+pub fn routine_51c_slot_28_wait_then_fall(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x025D92)?
+
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, m.cpu.a[5].long())
+    m.flags_move(delay_frames)
+    m.charge(70 + 84)
+    if delay_frames != 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    routine_51c_hold_frame_0(mut m)?
+}

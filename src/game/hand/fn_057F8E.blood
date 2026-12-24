@@ -1,0 +1,31 @@
+namespace game
+
+pub fn level_object_slot_24_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x057F8E)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    let object_list_heads = read_word(mut m, OBJECT_LIST_HEADS)
+    let next = object_slot.NEXT.read(mut m, sign_extended(object_list_heads))
+    let next_2 = object_slot.NEXT.read(mut m, sign_extended(next))
+    let next = object_slot.NEXT.read(mut m, sign_extended(next_2))
+    let next_4 = object_slot.NEXT.read(mut m, sign_extended(next))
+    let next = object_slot.NEXT.read(mut m, sign_extended(next_4))
+    let next_6 = object_slot.NEXT.read(mut m, sign_extended(next))
+    m.cpu.a[1].set_long(sign_extended(next_6))
+    m.flags_add(state, 4)
+    m.charge(112 + 84 + 84 + 84 + 84 + 84 + 84 + 84)
+    m.sync(0x057FAE)?
+    object_slot.TIMER_LIMIT.write(mut m, object, next_6)
+    let object_list_heads_place = OBJECT_LIST_HEADS + 2
+    let object_list_heads_02 = read_word(mut m, object_list_heads_place)
+    object_slot.COUNTDOWN.write(mut m, object, object_list_heads_02)
+    let next = object_slot.NEXT.read(mut m, sign_extended(object_list_heads_02))
+    let next_8 = object_slot.NEXT.read(mut m, sign_extended(next))
+    let next = object_slot.NEXT.read(mut m, sign_extended(next_8))
+    object_slot.COUNTDOWN_RELOAD.write(mut m, object, next)
+    m.cpu.a[1].set_long(sign_extended(next))
+    m.charge(84 + 84 + 84 + 84 + 84 + 84 + 84)
+    level_object_slot_24_spawn_text(mut m)?
+}

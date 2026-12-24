@@ -1,0 +1,151 @@
+namespace game
+
+priv const LIST_FOR_SOUND_CHANNEL_END_RESTORE_FM: u32 = 0x0C924E
+
+pub fn sound_channel_end(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let at_a5 = m.cpu.a[5].long()
+    let flags = sound_channel.FLAGS.read(mut m, at_a5)
+    sound_channel.FLAGS.write(mut m, at_a5, flags & 0x7F)
+    let flags = sound_channel.FLAGS.read(mut m, at_a5)
+    sound_channel.FLAGS.write(mut m, at_a5, flags & 0xEF)
+    let channel_register = sound_channel.CHANNEL_REGISTER.read(mut m, at_a5)
+    m.flags_move(channel_register)
+    m.charge(112 + 112 + 84)
+    if channel_register.to_i8() >= 0 {
+        let mute_flags = sound_state_layout.MUTE_FLAGS.read(mut m, m.cpu.a[6].long())
+        m.flags_move(mute_flags)
+        m.charge(56 + 84)
+        if mute_flags.to_i8() < 0 {
+            m.cpu.a[7].set_long(m.cpu.a[7].long().wrapping_add(8))
+            m.charge(70 + 56 + 112)
+            return m.rts()
+        }
+        m.charge(84 + 126)
+        m.call(code.SOUND_KEY_OFF, 0x0C9FFC)?
+        m.charge(70)
+    } else {
+        m.charge(70 + 126)
+        m.call(code.SOUND_PSG_SILENCE_UNLESS_OVERRIDDEN, 0x0CA002)?
+    }
+    let at_a6 = m.cpu.a[6].long()
+    let channel_group = sound_state_layout.CHANNEL_GROUP.read(mut m, at_a6)
+    m.flags_move(channel_group)
+    m.charge(84)
+    if channel_group.to_i8() >= 0 {
+        m.cpu.a[7].set_long(m.cpu.a[7].long().wrapping_add(8))
+        m.charge(70 + 56 + 112)
+        return m.rts()
+    }
+    sound_state_layout.PRIORITY.write(mut m, at_a6, 0)
+    let at_a5 = m.cpu.a[5].long()
+    let channel_register = sound_channel.CHANNEL_REGISTER.read(mut m, at_a5)
+    m.flags_move(channel_register)
+    m.cpu.d[0].set_long(channel_register.to_u32())
+    m.charge(84 + 112 + 28 + 84)
+    if channel_register.to_i8() < 0 {
+        m.charge(70)
+        m.sync(0x0CA06E)?
+        let at_a0 = at_a6.wrapping_add(0x03BE)
+        let flags = sound_channel.FLAGS.read(mut m, at_a0)
+        m.cpu.a[0].set_long(at_a0)
+        m.charge(56 + 56)
+        if flags.to_i8() >= 0 {
+            m.charge(70)
+            return sound_channel_end_restore_psg(mut m)?
+        }
+        m.flags_cmp(channel_register, 0xE0)
+        m.charge(56 + 56)
+        if channel_register != 0xE0 {
+            m.charge(56)
+            m.sync(0x0CA07C)?
+            m.charge(56)
+            if channel_register != 0xC0 {
+                m.charge(56)
+                return sound_channel_end_restore_psg(mut m)?
+            }
+            m.charge(70)
+        } else {
+            m.charge(70)
+        }
+        let flags = sound_channel.FLAGS.read(mut m, at_a0)
+        sound_channel.FLAGS.write(mut m, at_a0, flags & 0xFB)
+        let flags = sound_channel.FLAGS.read(mut m, at_a0)
+        sound_channel.FLAGS.write(mut m, at_a0, flags | 2)
+        let place_01 = at_a0.wrapping_add(1)
+        let byte_01 = read_byte(mut m, place_01)
+        m.flags_cmp(byte_01, 0xE0)
+        m.charge(112 + 112 + 112)
+        if byte_01 != 0xE0 {
+            m.cpu.a[7].set_long(m.cpu.a[7].long().wrapping_add(8))
+            m.charge(70 + 56 + 112)
+            return m.rts()
+        }
+        m.charge(56)
+        m.sync(0x0CA09E)?
+        let place_25 = at_a0.wrapping_add(0x25)
+        let byte_25 = read_byte(mut m, place_25)
+        PSG.write_byte(mut m, byte_25)
+        m.cpu.a[7].set_long(m.cpu.a[7].long().wrapping_add(8))
+        m.flags_move(byte_25)
+        m.charge(168 + 56 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x0CA016)?
+    m.cpu.a[0].set_long(LIST_FOR_SOUND_CHANNEL_END_RESTORE_FM)
+    m.cpu.a[3].set_long(at_a5)
+    m.charge(56 + 28 + 56)
+    if channel_register != 4 {
+        m.charge(70)
+        return sound_channel_end_restore_fm(mut m)?
+    }
+    m.flags_cmp(channel_register, 4)
+    m.charge(56)
+    m.sync(0x0CA022)?
+    let place_38A = at_a6.wrapping_add(0x038A)
+    let byte_38A = read_byte(mut m, place_38A)
+    m.charge(84)
+    if byte_38A.to_i8() >= 0 {
+        m.charge(70)
+        return sound_channel_end_restore_fm(mut m)?
+    }
+    let alternate_instrument_table = sound_state_layout.ALTERNATE_INSTRUMENT_TABLE.read(mut m, at_a6)
+    let at_a5 = at_a6.wrapping_add(0x038A)
+    let flags = sound_channel.FLAGS.read(mut m, at_a5)
+    sound_channel.FLAGS.write(mut m, at_a5, flags & 0xFB)
+    let flags = sound_channel.FLAGS.read(mut m, at_a5)
+    sound_channel.FLAGS.write(mut m, at_a5, flags | 2)
+    let instrument = sound_channel.INSTRUMENT.read(mut m, at_a5)
+    m.cpu.d[0].set_long(instrument.to_u32())
+    m.cpu.a[1].set_long(alternate_instrument_table)
+    m.cpu.a[5].set_long(at_a5)
+    m.flags_move(instrument)
+    m.charge(56 + 56 + 112 + 70 + 112 + 112 + 84 + 126)
+    m.call(code.SOUND_LOAD_INSTRUMENT, 0x0CA054)?
+    let left_in_a3 = m.cpu.a[3].long()
+    let channel_register = sound_channel.CHANNEL_REGISTER.read(mut m, left_in_a3)
+    m.flags_cmp(channel_register, 2)
+    m.cpu.a[5].set_long(left_in_a3)
+    m.charge(28 + 112)
+    if channel_register != 2 {
+        m.cpu.a[7].set_long(m.cpu.a[7].long().wrapping_add(8))
+        m.charge(70 + 56 + 112)
+        return m.rts()
+    }
+    let channel3_mode = sound_state_layout.CHANNEL3_MODE.read(mut m, m.cpu.a[6].long())
+    m.flags_move(channel3_mode)
+    m.charge(56 + 84)
+    if channel3_mode != 0 {
+        m.cpu.a[7].set_long(m.cpu.a[7].long().wrapping_add(8))
+        m.charge(70 + 56 + 112)
+        return m.rts()
+    }
+    m.cpu.d[0].set_long(0x27)
+    m.cpu.d[1].set_long(0)
+    m.flags_move(0x27u32)
+    m.charge(56 + 28 + 28 + 126)
+    m.call(code.SOUND_YM_WRITE_PORT_0, 0x0CA06C)?
+    m.cpu.a[7].set_long(m.cpu.a[7].long().wrapping_add(8))
+    m.charge(70 + 56 + 112)
+    m.rts()
+}

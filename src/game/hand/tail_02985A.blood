@@ -1,0 +1,63 @@
+namespace game
+
+pub fn routine_2c8_blink(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags ^ 2)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    m.flags_cmp(substate, 3)
+    m.charge(140 + 112)
+    if substate.to_i8() >= 3 {
+        m.charge(56)
+        m.sync(0x029868)?
+        let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+        m.charge(112)
+        if blink_mask.to_i16() < 0x30 {
+            m.charge(70)
+            return routine_2c8_blink_end(mut m)?
+        }
+        let state = level_object.STATE.read(mut m, object)
+        level_object.STATE.write(mut m, object, state.wrapping_add(4))
+        m.flags_add(state, 4)
+        m.charge(56 + 112 + 70)
+        return routine_2c8_blink_end(mut m)?
+    }
+    m.charge(70)
+    m.sync(0x029878)?
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x029882)?
+    let object = m.cpu.a[0].long()
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x02D0)
+    let x = level_object.X.read(mut m, object)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, x)
+    let y = level_object.Y.read(mut m, object)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, y)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let place_1A = at_a6.wrapping_add(0x1A)
+    write_byte(mut m, place_1A, substate)
+    let place_44 = at_a6.wrapping_add(0x44)
+    write_byte(mut m, place_44, 0)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.flags_move(0u8)
+    m.cpu.z.set(flags & 0x80 == 0)
+    m.charge(84 + 140 + 140 + 140 + 112 + 112)
+    if flags & 0x80 != 0 {
+        let place_44 = at_a6.wrapping_add(0x44)
+        write_byte(mut m, place_44, 1)
+        m.flags_move(1u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0298AC)?
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(1))
+    m.flags_add(substate, 1)
+    m.charge(112 + 112)
+    routine_2c8_blink_end(mut m)?
+}

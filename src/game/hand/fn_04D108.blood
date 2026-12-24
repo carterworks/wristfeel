@@ -1,0 +1,97 @@
+namespace game
+
+priv const Y_BY_STRENGTH: u32 = 0x04D186
+priv const Y_BY_RANDOM_VALUE_04D108: u32 = 0x04D196
+
+pub fn routine_74_update(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04D108)?
+
+    let object = m.cpu.a[0].long()
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    let x_max = routine_328_object.X_MAX.read(mut m, object)
+    m.flags_cmp(x, x_max)
+    m.cpu.d[0].set_word(x)
+    m.charge(84 + 84)
+    if x.to_i16() <= x_max.to_i16() {
+        m.charge(56)
+        m.sync(0x04D112)?
+        let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+        m.charge(84)
+        if x.to_i16() <= delay_frames.to_i16() {
+            let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object)
+            let at_a3 = sign_extended(spawn_state_slot)
+            write_word(mut m, at_a3, 0x0101)
+            m.cpu.a[3].set_long(at_a3)
+            m.flags_move(0x0101u16)
+            m.charge(56 + 84 + 84 + 84)
+            return m.jump(code.OBJECT_FREE, 0x04D120)
+        }
+        let frame_counter = FRAME_COUNTER.read(mut m)
+        let new_frame_counter = frame_counter.wrapping_add(3)
+        let strength = area_push_field_layout.STRENGTH.read(mut m, AREA_PUSH_FIELD)
+        let shifted_strength = strength >> 8
+        let entry = Y_BY_STRENGTH.wrapping_add(sign_extended(shifted_strength))
+        let listed = read_byte(mut m, entry)
+        m.cpu.d[1].set_word(shifted_strength)
+        m.cpu.d[1].set_byte(listed)
+        let new_frame_counter_2 = new_frame_counter & m.cpu.d[1].word()
+        m.cpu.x.set(strength >> 7 & 1 != 0)
+        m.flags_move(new_frame_counter_2)
+        m.cpu.d[0].set_word(new_frame_counter_2)
+        m.charge(70 + 84 + 28 + 112 + 42 + 112 + 98 + 28)
+        if new_frame_counter_2 != 0 {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+        m.charge(56 + 56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x04D146)?
+        let object_2 = m.cpu.a[0].long()
+        if m.cpu.z.is_set() {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, 0x6C)
+        let frame = object_slot.FRAME.read(mut m, object_2)
+        let place_17 = at_a6.wrapping_add(0x17)
+        write_byte(mut m, place_17, frame)
+        let wide_frame = frame.to_u16()
+        let y = level_object.Y.read(mut m, object_2)
+        let random_value = read_word(mut m, RANDOM_VALUE.address)
+        m.cpu.d[0].set_long(random_value.to_u32())
+        m.cpu.d[1].set_word(y)
+        m.flags_add(wide_frame, wide_frame)
+        m.flags_move(random_value)
+        m.charge(56 + 84 + 28 + 84 + 84 + 28 + 84 + 84)
+        m.sync(0x04D160)?
+        let new_random_value = random_value & 0x0F
+        let place_1A = at_a6.wrapping_add(0x1A)
+        write_word(mut m, place_1A, new_random_value)
+        let camera_x = read_word(mut m, CAMERA_X.address)
+        let new_random_value_3 = new_random_value.wrapping_add(camera_x) & 0x0E
+        let entry = Y_BY_RANDOM_VALUE_04D108.wrapping_add(sign_extended(new_random_value_3))
+        let listed = read_word(mut m, entry)
+        let new_y = y.wrapping_add(listed)
+        let place_24 = at_a6.wrapping_add(0x24)
+        write_word(mut m, place_24, new_y)
+        let camera_x = read_word(mut m, CAMERA_X.address)
+        let place_20 = at_a6.wrapping_add(0x20)
+        write_word(mut m, place_20, camera_x)
+        let place_20 = at_a6.wrapping_add(0x20)
+        let word_20 = read_word(mut m, place_20)
+        write_word(mut m, place_20, word_20.wrapping_add(0x0140))
+        m.cpu.d[0].set_long(new_random_value_3.to_u32())
+        m.cpu.d[1].set_word(new_y)
+        m.flags_add(word_20, 0x0140)
+        m.charge(56 + 84 + 84 + 56 + 98 + 84 + 140 + 140 + 112)
+        return m.rts()
+    }
+    let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object)
+    let at_a3 = sign_extended(spawn_state_slot)
+    write_word(mut m, at_a3, 0x0101)
+    m.cpu.a[3].set_long(at_a3)
+    m.flags_move(0x0101u16)
+    m.charge(70 + 84 + 84 + 84)
+    m.jump(code.OBJECT_FREE, 0x04D120)
+}

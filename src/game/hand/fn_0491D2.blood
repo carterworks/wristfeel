@@ -1,0 +1,52 @@
+namespace game
+
+pub fn routine_234_update(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0491D2)?
+
+    let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, m.cpu.a[0].long())
+    let at_a3 = sign_extended(spawn_state_slot)
+    let first_word = read_word(mut m, at_a3)
+    m.cpu.a[3].set_long(at_a3)
+    m.charge(84 + 56)
+    if first_word != 0 {
+        write_word(mut m, at_a3, 0x0101)
+        m.flags_move(0x0101u16)
+        m.charge(56 + 84 + 84)
+        return m.jump(code.OBJECT_FREE, 0x0491DE)
+    }
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter.wrapping_add(3) & 0x3F
+    m.flags_add(frame_counter, 3)
+    m.flags_move(new_frame_counter)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(70 + 84 + 28 + 56)
+    if new_frame_counter != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x0491FA)?
+    let object = m.cpu.a[0].long()
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0230)
+    let x = level_object.X.read(mut m, object)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, x)
+    let y = level_object.Y.read(mut m, object)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, y)
+    let facing = read_long(mut m, object_slot.FACING.of(object))
+    let place_2C = at_a6.wrapping_add(0x2C)
+    write_long(mut m, place_2C, facing)
+    let state_scratch = read_long(mut m, object_slot.STATE_SCRATCH.of(object))
+    let place_30 = at_a6.wrapping_add(0x30)
+    write_long(mut m, place_30, state_scratch)
+    m.flags_move(state_scratch)
+    m.charge(56 + 84 + 140 + 140 + 196 + 196 + 112)
+    m.rts()
+}

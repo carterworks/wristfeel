@@ -1,0 +1,84 @@
+namespace game
+
+priv const ANIMATIONS_01733A: u32 = 0x01BA7A
+
+pub fn player_animate_on_ground_slot_28_animate_idle_update(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01733A)?
+
+    let object_attach_state = OBJECT_ATTACH_STATE.read(mut m)
+    m.flags_cmp(object_attach_state, 4)
+    m.charge(70 + 140)
+    if object_attach_state == 4 {
+        m.charge(70)
+        return player_animate_on_ground_idle_animate_g(mut m)?
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_01733A)
+    m.charge(84 + 84 + 140)
+    m.call(code.PLAYER_ANIMATION_ID_UPDATE_BY_REGION, 0x01B9E0)?
+    m.charge(140)
+    m.call(code.PALETTE_FADE_UPDATE, 0x01B9E6)?
+    let player = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0xFB)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(140)
+    if flags & 4 == 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    object_slot.FRAME_INDEX.write(mut m, player, 0)
+    object_slot.FRAME_TIMER.write(mut m, player, 0)
+    let animation = object_slot.ANIMATION.read(mut m, player)
+    m.charge(70 + 112 + 112 + 112)
+    if animation == 0x0A {
+        OBJECT_ATTACH_STATE.write(mut m, 4)
+        write_word(mut m, player_object_layout.IDLE_TIMER.of(player), 0)
+        player_object_layout.IDLE_ACTION.write(mut m, player, 0)
+        m.flags_move(0u8)
+        m.charge(70 + 140 + 112 + 112 + 112)
+        return m.rts()
+    }
+    m.flags_cmp(animation, 8)
+    m.charge(56 + 112)
+    if animation != 8 {
+        m.charge(56)
+        return player_idle_choose_and_animate(mut m)?
+    }
+    object_slot.ANIMATION.write(mut m, player, 0x0A)
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.flags_move(0x0Au16)
+    m.charge(70 + 112 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x01BA2A)?
+    let player = m.cpu.a[0].long()
+    if m.cpu.z.is_set() {
+        m.charge(70)
+        return player_idle_choose_and_animate(mut m)?
+    }
+    OBJECT_ATTACH_STATE.write(mut m, 3)
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0250)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.cpu.d[1].set_long(6)
+    m.cpu.d[2].set_long(9)
+    m.charge(56 + 140 + 84 + 28 + 28 + 112)
+    if motion_flags & 1 != 0 {
+        m.cpu.d[1].set_long(0xFFFF_FFFA)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let x = player_object_layout.X.read(mut m, player)
+    let new_value = m.cpu.d[1].word().wrapping_add(x)
+    let y = player_object_layout.Y.read(mut m, player)
+    let new_y = y.wrapping_add(9)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, new_value)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, new_y)
+    m.cpu.d[1].set_word(new_value)
+    m.cpu.d[2].set_long(new_y.to_u32())
+    m.flags_add(9u16, y)
+    m.flags_move(new_y)
+    m.charge(84 + 84 + 84 + 84 + 112)
+    m.rts()
+}

@@ -1,0 +1,27 @@
+namespace game
+
+pub fn routine_250_dive_speed_up(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    m.charge(112)
+    if velocity_y.to_i16() >= -0x0180 {
+        object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_sub(0xE0))
+        m.flags_sub(velocity_y, 0xE0)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    let x = level_object.X.read(mut m, object)
+    m.flags_cmp(x, 0x1E78)
+    m.cpu.d[0].set_word(x)
+    m.charge(84 + 56)
+    if x <= 0x1E78 {
+        m.charge(84 + 70)
+        return routine_250_dive_move_and_touch(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 0x14)
+    object_slot.VELOCITY_Y.write(mut m, object, 0)
+    m.flags_move(0u16)
+    m.charge(70 + 112 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04C0DC)
+}

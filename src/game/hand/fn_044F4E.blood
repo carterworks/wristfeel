@@ -1,0 +1,87 @@
+namespace game
+
+pub fn routine_38c_state_0c_wait_then_spawn(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x044F4E)?
+
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.flags_sub(blink_mask, 1)
+    m.charge(70 + 112)
+    if new_blink_mask == 0 {
+        m.cpu.a[1].set_long(short_address(object_list_heads_layout.OBJECT_LIST.of(OBJECT_LIST_HEADS)))
+        m.charge(56 + 56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x045022)?
+        let object_2 = m.cpu.a[0].long()
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, 0x038C)
+        let place_16 = at_a6.wrapping_add(0x16)
+        write_byte(mut m, place_16, 0x14)
+        let place_08 = at_a6.wrapping_add(8)
+        write_long(mut m, place_08, 0x1F9B7A)
+        let place_0E = at_a6.wrapping_add(0x0E)
+        write_word(mut m, place_0E, 0x04E8)
+        let place_05 = at_a6.wrapping_add(5)
+        write_byte(mut m, place_05, 3)
+        let place_03 = at_a6.wrapping_add(3)
+        write_byte(mut m, place_03, 0)
+        let x = level_object.X.read(mut m, object_2)
+        let place_20 = at_a6.wrapping_add(0x20)
+        write_word(mut m, place_20, x)
+        let y = level_object.Y.read(mut m, object_2)
+        let place_24 = at_a6.wrapping_add(0x24)
+        write_word(mut m, place_24, y)
+        m.flags_move(y)
+        m.charge(84 + 112 + 168 + 112 + 112 + 112 + 140 + 140 + 140)
+        m.call(code.RANDOM_NEXT_B, 0x045058)?
+        let new_left_in_d0 = m.cpu.d[0].word() & 0x3F
+        let new_left_in_d0_2 = new_left_in_d0.wrapping_add(0x3C)
+        let at_a6 = m.cpu.a[6].long()
+        let place_18 = at_a6.wrapping_add(0x18)
+        write_word(mut m, place_18, new_left_in_d0_2)
+        let place_1E = at_a6.wrapping_add(0x1E)
+        write_word(mut m, place_1E, 0x0100)
+        let place_1C = at_a6.wrapping_add(0x1C)
+        write_word(mut m, place_1C, 0)
+        m.cpu.d[0].set_word(new_left_in_d0_2)
+        m.flags_add(new_left_in_d0, 0x3C)
+        m.flags_move(0u16)
+        m.charge(56 + 56 + 84 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x045070)?
+    let object = m.cpu.a[0].long()
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a2 = sign_extended(sprite_record)
+    let place_16 = at_a2.wrapping_add(0x16)
+    let byte_16 = read_byte(mut m, place_16)
+    m.flags_cmp(byte_16, 8)
+    m.cpu.d[0].set_byte(byte_16)
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(84 + 84 + 56)
+    if byte_16 != 8 {
+        level_object.STATE.write(mut m, object, 8)
+        m.flags_move(8u8)
+        m.charge(70 + 112 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0450A0)
+    }
+    let low_byte = frame_counter_layout.LOW_BYTE.read(mut m, FRAME_COUNTER.address)
+    m.charge(56 + 112)
+    if low_byte & 1 != 0 {
+        m.cpu.z.set(low_byte & 1 == 0)
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x045094)
+    }
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(velocity_x))
+    let negative_velocity_x = negated(velocity_x)
+    object_slot.VELOCITY_X.write(mut m, object, negative_velocity_x)
+    m.cpu.d[0].set_word(negative_velocity_x)
+    m.flags_sub(0u16, velocity_x)
+    m.flags_move(negative_velocity_x)
+    m.charge(56 + 84 + 112 + 28 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x045094)
+}

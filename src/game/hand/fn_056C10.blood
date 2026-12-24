@@ -1,0 +1,16 @@
+namespace game
+
+pub fn level_scene_font_dispatch_slot_0c_load_font_and_script(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x056C10)?
+
+    m.cpu.d[1].set_word(0x03F0)
+    m.cpu.d[2].set_word(0x0780)
+    m.cpu.d[3].set_word(0x041B)
+    m.flags_move(0x041Bu16)
+    m.charge(56 + 56 + 56 + 140)
+    m.call(code.FONT_LOAD, 0x056C22)?
+    LEVEL_SCRIPT_POINTER.write(mut m, 0x05EDB8)
+    m.flags_move(0x05EDB8u32)
+    m.charge(168 + 112)
+    m.rts()
+}

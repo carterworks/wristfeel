@@ -1,0 +1,138 @@
+namespace game
+
+priv const SPAWN_RECORDS_00968E: u32 = 0x96EE
+priv const LEVEL_AREA_INDEX_BY_SCENE_ACT: u32 = 0x976A
+priv const ACT_PARAMETER_BYTES_BY_SCENE_ACT: u32 = 0x976E
+
+pub fn level_object_triplet_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00968E)?
+
+    let scene_act = SCENE_ACT.read(mut m)
+    m.flags_move(scene_act)
+    m.charge(84)
+    if scene_act == 0 {
+        m.charge(56)
+        m.sync(0x009694)?
+        OBJECT_STATE_FLAGS.write(mut m, 0)
+        m.charge(112)
+    } else {
+        m.charge(70)
+    }
+    let at_a1 = short_address(SPRITE_LIST1_FRAME_TIMER.address)
+    write_long(mut m, at_a1, 0)
+    let at_a1_2 = at_a1.wrapping_add(4)
+    write_long(mut m, at_a1_2, 0)
+    let at_a1 = at_a1_2.wrapping_add(4)
+    write_long(mut m, at_a1, 0)
+    let at_a1_3 = at_a1.wrapping_add(4)
+    write_long(mut m, at_a1_3, 0)
+    let at_a1 = at_a1_3.wrapping_add(4)
+    write_long(mut m, at_a1, 0)
+    m.cpu.d[7].set_long(3)
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.cpu.a[2].set_long(SPAWN_RECORDS_00968E)
+    m.flags_move(3u32)
+    m.charge(56 + 140 + 140 + 140 + 140 + 140 + 56 + 56 + 28)
+    while true {
+        m.sync(0x0096C6)?
+        m.charge(140)
+        m.call(code.OBJECT_ALLOC, 0x0096CC)?
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, 0x011C)
+        let at_a2 = m.cpu.a[2].long()
+        let item = read_word(mut m, at_a2)
+        let place_02 = at_a6.wrapping_add(2)
+        write_word(mut m, place_02, item)
+        let at_a2_2 = at_a2.wrapping_add(2)
+        let item = read_word(mut m, at_a2_2)
+        let place_20 = at_a6.wrapping_add(0x20)
+        write_word(mut m, place_20, item)
+        let at_a2 = at_a2_2.wrapping_add(2)
+        let item = read_word(mut m, at_a2)
+        let place_24 = at_a6.wrapping_add(0x24)
+        write_word(mut m, place_24, item)
+        let place_0E = at_a6.wrapping_add(0x0E)
+        write_word(mut m, place_0E, 0x0446)
+        let place_36 = at_a6.wrapping_add(0x36)
+        write_word(mut m, place_36, 0x0101)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(0x0101u16)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[2].set_long(at_a2.wrapping_add(2))
+        m.charge(84 + 112 + 112 + 112 + 112 + 112)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    m.charge(70 + 140)
+    m.call(code.ROUTINE_148_SPAWN, 0x00970C)?
+    m.charge(140)
+    m.call(code.ROUTINE_148_SPAWN_FOUR, 0x009712)?
+    write_byte(mut m, LEVEL_FLAGS.address, 0)
+    SCENE_3_DONE_FLAG.write(mut m, 0)
+    SCENE_3_MOVED_ONCE.write(mut m, 0)
+    write_word(mut m, OBJECT_Y_FIXED.address, 0)
+    m.cpu.d[0].set_long(0)
+    m.flags_move(0u16)
+    m.charge(28 + 84 + 84 + 84 + 84)
+    m.sync(0x009724)?
+    CURRENT_OBJECT.write(mut m, 0)
+    LEVEL_AREA_INDEX_SOUNDED.write(mut m, 0)
+    let scene_act = SCENE_ACT.read(mut m)
+    let entry = LEVEL_AREA_INDEX_BY_SCENE_ACT.wrapping_add(sign_extended(scene_act.to_u16()))
+    let listed = read_byte(mut m, entry)
+    LEVEL_AREA_INDEX.write(mut m, listed)
+    let wide_scene_act = scene_act.to_u16()
+    let scaled_scene_act = wide_scene_act << 2
+    let entry = ACT_PARAMETER_BYTES_BY_SCENE_ACT.wrapping_add(sign_extended(scaled_scene_act))
+    let listed = read_long(mut m, entry)
+    ACT_PARAMETER_BYTES.write(mut m, listed)
+    let level_init_variant = LEVEL_INIT_VARIANT.read(mut m)
+    m.cpu.x.set(wide_scene_act >> 14 & 1 != 0)
+    m.flags_cmp(level_init_variant, 0xFE)
+    m.cpu.d[0].set_long(listed)
+    m.cpu.d[1].set_long(scaled_scene_act.to_u32())
+    m.charge(84 + 112 + 28 + 84 + 98 + 84 + 42 + 28 + 126 + 112 + 112)
+    if level_init_variant != 0xFE {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.a[1].set_long(short_address(BEST_RECORDS_SAVED.address))
+    m.cpu.a[2].set_long(short_address(SPRITE_LIST1_FRAME_TIMER.address))
+    m.charge(56 + 56 + 56)
+    m.sync(0x009756)?
+    let at_a1_4 = short_address(BEST_RECORDS_SAVED.address)
+    let item = read_long(mut m, at_a1_4)
+    let at_a2_3 = short_address(SPRITE_LIST1_FRAME_TIMER.address)
+    write_long(mut m, at_a2_3, item)
+    let at_a1 = at_a1_4.wrapping_add(4)
+    let item = read_long(mut m, at_a1)
+    let at_a2 = at_a2_3.wrapping_add(4)
+    write_long(mut m, at_a2, item)
+    let at_a1_5 = at_a1.wrapping_add(4)
+    let item = read_long(mut m, at_a1_5)
+    let at_a2_4 = at_a2.wrapping_add(4)
+    write_long(mut m, at_a2_4, item)
+    let at_a1 = at_a1_5.wrapping_add(4)
+    let item = read_long(mut m, at_a1)
+    let at_a2 = at_a2_4.wrapping_add(4)
+    write_long(mut m, at_a2, item)
+    let at_a1_6 = at_a1.wrapping_add(4)
+    let item = read_long(mut m, at_a1_6)
+    let at_a2_5 = at_a2.wrapping_add(4)
+    write_long(mut m, at_a2_5, item)
+    let at_a1 = at_a1_6.wrapping_add(4)
+    let item = read_long(mut m, at_a1)
+    ACT_PARAMETER_BYTES.write(mut m, item)
+    let at_a1_7 = at_a1.wrapping_add(4)
+    let first_byte = read_byte(mut m, at_a1_7)
+    LEVEL_AREA_INDEX.write(mut m, first_byte)
+    m.cpu.a[1].set_long(at_a1_7)
+    m.cpu.a[2].set_long(at_a2_5.wrapping_add(4))
+    m.flags_move(first_byte)
+    m.charge(140 + 140 + 140 + 140 + 140 + 168 + 112 + 112)
+    m.rts()
+}

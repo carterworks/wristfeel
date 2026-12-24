@@ -1,0 +1,85 @@
+namespace game
+
+priv const FRAME_BY_SLIDE_OFFSET_050CC6: u32 = 0x050EB8
+
+pub fn routine_3d8_state_08_slide(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x050CC6)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(70 + 112)
+    if touch_flags & 1 == 0 {
+        let slide_offset = routine_3d8_object.SLIDE_OFFSET.read(mut m, object)
+        m.charge(84 + 112)
+        if slide_offset.to_i16() > 0x20 {
+            m.charge(70)
+            return routine_3d8_choose_block(mut m)?
+        }
+        INTERACTION_FLAGS.write(mut m, 0x020000)
+        m.flags_move(0x020000u32)
+        m.charge(56 + 196 + 84)
+        return m.jump(code.PLAYER_INTERACTION_CHECK, 0x050DE2)
+    }
+    let slide_offset = routine_3d8_object.SLIDE_OFFSET.read(mut m, object)
+    routine_3d8_object.SLIDE_OFFSET.write(mut m, object, slide_offset.wrapping_add(2))
+    let slide_offset_3 = routine_3d8_object.SLIDE_OFFSET.read(mut m, object)
+    m.flags_add(slide_offset, 2)
+    m.charge(70 + 112 + 112)
+    if slide_offset_3.to_i16() > 0x20 {
+        m.charge(70)
+        return routine_3d8_choose_block(mut m)?
+    }
+    m.flags_cmp(slide_offset_3, 2)
+    m.charge(56 + 112)
+    if slide_offset_3 == 2 {
+        m.cpu.d[0].set_byte(0xAB)
+        m.flags_move(0xABu8)
+        m.charge(56 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x050E08)?
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x050E08)?
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    OBJECT_POSITION_X.write(mut m, x)
+    let y = level_object.Y.read(mut m, object)
+    OBJECT_POSITION_Y.write(mut m, y)
+    let home_y = routine_3d8_object.HOME_Y.read(mut m, object)
+    let new_home_y = home_y.wrapping_add(0x10)
+    let slide_offset = routine_3d8_object.SLIDE_OFFSET.read(mut m, object)
+    let new_home_y_2 = new_home_y.wrapping_add(slide_offset)
+    level_object.Y.write(mut m, object, new_home_y_2)
+    let home_x = routine_3d8_object.HOME_X.read(mut m, object)
+    let new_home_x = home_x.wrapping_add(0x18)
+    let shifted_slide_offset = (slide_offset.to_i16() >> 1).to_u16()
+    let new_home_x_2 = new_home_x.wrapping_add(shifted_slide_offset)
+    level_object.X.write(mut m, object, new_home_x_2)
+    m.cpu.d[0].set_word(shifted_slide_offset)
+    m.cpu.d[1].set_word(new_home_x_2)
+    m.cpu.d[2].set_word(new_home_y_2)
+    m.flags_add(new_home_x, shifted_slide_offset)
+    m.flags_move(new_home_x_2)
+    m.charge(168 + 168 + 84 + 56 + 84 + 28 + 84 + 84 + 56 + 42 + 14 + 28 + 84 + 70)
+    m.sync(0x050E9E)?
+    let slide_offset = routine_3d8_object.SLIDE_OFFSET.read(mut m, object)
+    let shifted_slide_offset = (slide_offset.to_i16() >> 4).to_u16()
+    let entry = FRAME_BY_SLIDE_OFFSET_050CC6.wrapping_add(sign_extended(shifted_slide_offset))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_word(shifted_slide_offset)
+    let frame = object_slot.FRAME.read(mut m, object)
+    m.cpu.x.set(slide_offset >> 3 & 1 != 0)
+    m.flags_cmp(listed, frame)
+    m.cpu.d[0].set_byte(listed)
+    m.charge(84 + 42 + 56 + 98 + 84)
+    if listed == frame {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    object_slot.FRAME.write(mut m, object, listed)
+    m.flags_move(listed)
+    m.charge(56 + 84 + 126)
+    m.call(code.ROUTINE_3D8_DRAW_BLOCK_4X4, 0x050EB6)?
+    m.charge(112)
+    m.rts()
+}

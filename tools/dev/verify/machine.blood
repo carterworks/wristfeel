@@ -211,7 +211,9 @@ priv fn Machine.load(machine: Machine, place: Located, bytes: u32, rom: [u8]) ->
         }
         .Memory(address) => address & 0xFF_FFFF,
     }
-    if bytes > 1 && address & 1 != 0 || address >= LARGEST_ROM && address < RAM_START { fail Fault {} }
+    if bytes > 1 && address & 1 != 0 { fail Fault {} }
+    if compare.is_port(address) { return Value {} }
+    if address >= LARGEST_ROM && address < RAM_START { fail Fault {} }
     if address >= RAM_START { return machine.memory.load(Place.at(.None, address), bytes) }
     let value: u32 = 0
     for place in address.to_u64()..address.to_u64() + bytes.to_u64() {
@@ -226,7 +228,9 @@ priv fn Machine.store(mut machine: Machine, place: Located, bytes: u32, value: V
             machine.registers[register] = machine.registers[register].with_low(value, bytes * 8)
         }
         .Memory(address) => {
-            if address & 0xFF_FFFF < RAM_START || bytes > 1 && address & 1 != 0 { fail Fault {} }
+            if bytes > 1 && address & 1 != 0 { fail Fault {} }
+            if compare.is_port(address) { return }
+            if address & 0xFF_FFFF < RAM_START { fail Fault {} }
             machine.memory.store(Place.at(.None, address), bytes, value)
         }
         .Near { register, displacement } => {
@@ -425,8 +429,8 @@ priv fn Machine.bit_operation(mut machine: Machine, insn: translator.Insn, rom: 
     if insn.op != .Btst { machine.store(place, bytes, result)? }
 }
 
-/// For an instruction that changes only its operands and the flags, but whose result is not modelled.
-priv fn Machine.forget_operands(mut machine: Machine, insn: translator.Insn) {
+/// For an instruction that changes only its operands and the flags, but whose result is not known.
+pub fn Machine.forget_operands(mut machine: Machine, insn: translator.Insn) {
     machine.flags = KnownFlags {}
     for operand in operands(insn) {
         if operand.mode is .Postinc | .Predec {
@@ -436,6 +440,9 @@ priv fn Machine.forget_operands(mut machine: Machine, insn: translator.Insn) {
     if insn.dst is .Some(operand) && operand.mode == .Dreg {
         machine.registers[operand.reg.to_u64()] = Value {}
     } else {
+        if insn.dst is .Some(operand) && operand.mode == .Areg {
+            machine.set_address_register(address_register(operand.reg), Value {})
+        }
         machine.forget_memory()
     }
 }

@@ -1,0 +1,23 @@
+namespace game
+
+pub fn object_flags_bit7_if_target_right(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02EE24)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0x7F)
+    let x = level_object.X.read(mut m, m.cpu.a[1].long())
+    let x_2 = level_object.X.read(mut m, object)
+    m.flags_cmp(x, x_2)
+    m.cpu.d[1].set_word(x)
+    m.charge(140 + 84 + 84)
+    if x.to_i16() <= x_2.to_i16() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x80)
+    m.cpu.z.set(flags & 0x80 == 0)
+    m.charge(56 + 140 + 112)
+    m.rts()
+}

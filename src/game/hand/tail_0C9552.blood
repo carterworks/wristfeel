@@ -1,0 +1,143 @@
+namespace game
+
+pub fn sound_command_dispatch_resume(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let at_a6 = m.cpu.a[6].long()
+    sound_state_layout.PAUSE_FLAGS.write(mut m, at_a6, 0)
+    m.cpu.d[3].set_long(0x34)
+    m.cpu.d[4].set_long(4)
+    m.cpu.a[5].set_long(at_a6.wrapping_add(0xB2))
+    m.flags_move(4u32)
+    m.charge(112 + 28 + 56 + 28 + 126)
+    m.call(code.Z80_BUS_WAIT, 0x0C9562)?
+    while true {
+        m.sync(0x0C9562)?
+        let at_a5 = m.cpu.a[5].long()
+        let flags = sound_channel.FLAGS.read(mut m, at_a5)
+        m.cpu.z.set(flags & 0x80 == 0)
+        m.charge(84)
+        if flags & 0x80 != 0 {
+            m.cpu.z.set(flags & 4 == 0)
+            m.charge(56 + 84)
+            if flags & 4 == 0 {
+                let pan_shadow = sound_channel.PAN_SHADOW.read(mut m, at_a5)
+                m.cpu.d[0].set_byte(0xB4)
+                m.cpu.d[1].set_byte(pan_shadow)
+                m.flags_move(pan_shadow)
+                m.charge(56 + 56 + 84 + 126)
+                m.call(code.SOUND_WRITE_CHANNEL_REG, 0x0C957A)?
+                let value = m.cpu.a[5].long().wrapping_add(sign_extended(m.cpu.d[3].word()))
+                let remaining = m.cpu.d[4].word().wrapping_sub(1)
+                m.cpu.d[4].set_word(remaining)
+                m.cpu.a[5].set_long(value)
+                m.charge(56)
+                if remaining != 0xFFFF {
+                    m.charge(70)
+                    continue
+                }
+                m.charge(98)
+                break
+            }
+            m.charge(70)
+        } else {
+            m.charge(70)
+        }
+        let value = at_a5.wrapping_add(sign_extended(m.cpu.d[3].word()))
+        let remaining = m.cpu.d[4].word().wrapping_sub(1)
+        m.cpu.d[4].set_word(remaining)
+        m.cpu.a[5].set_long(value)
+        m.charge(56)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    m.cpu.d[0].set_byte(0xB6)
+    m.cpu.d[1].set_byte(0xC0)
+    m.flags_move(0xC0u8)
+    m.charge(56 + 56 + 126)
+    m.call(code.YM2612_WRITE_BANK1, 0x0C958C)?
+    let at_a6 = m.cpu.a[6].long()
+    m.cpu.d[4].set_long(2)
+    m.cpu.a[5].set_long(at_a6.wrapping_add(0x0252))
+    m.flags_move(2u32)
+    m.charge(56 + 28)
+    while true {
+        m.sync(0x0C9592)?
+        let at_a5 = m.cpu.a[5].long()
+        let flags = sound_channel.FLAGS.read(mut m, at_a5)
+        m.cpu.z.set(flags & 0x80 == 0)
+        m.charge(84)
+        if flags & 0x80 != 0 {
+            m.cpu.z.set(flags & 4 == 0)
+            m.charge(56 + 84)
+            if flags & 4 == 0 {
+                let pan_shadow = sound_channel.PAN_SHADOW.read(mut m, at_a5)
+                m.cpu.d[0].set_byte(0xB4)
+                m.cpu.d[1].set_byte(pan_shadow)
+                m.flags_move(pan_shadow)
+                m.charge(56 + 56 + 84 + 126)
+                m.call(code.SOUND_WRITE_CHANNEL_REG, 0x0C95AA)?
+                let value = m.cpu.a[5].long().wrapping_add(sign_extended(m.cpu.d[3].word()))
+                let remaining = m.cpu.d[4].word().wrapping_sub(1)
+                m.cpu.d[4].set_word(remaining)
+                m.cpu.a[5].set_long(value)
+                m.charge(56)
+                if remaining == 0xFFFF {
+                    m.charge(98)
+                    break
+                }
+                m.charge(70)
+                continue
+            }
+            m.charge(70)
+        } else {
+            m.charge(70)
+        }
+        let value = at_a5.wrapping_add(sign_extended(m.cpu.d[3].word()))
+        let remaining = m.cpu.d[4].word().wrapping_sub(1)
+        m.cpu.d[4].set_word(remaining)
+        m.cpu.a[5].set_long(value)
+        m.charge(56)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    let at_a5 = m.cpu.a[6].long().wrapping_add(0x038A)
+    let flags = sound_channel.FLAGS.read(mut m, at_a5)
+    m.cpu.z.set(flags & 0x80 == 0)
+    m.cpu.a[5].set_long(at_a5)
+    m.charge(56 + 84)
+    if flags & 0x80 == 0 {
+        m.charge(70)
+        m.sync(0x0C95CC)?
+        Z80_BUS_CONTROL.write_word(mut m, 0)
+        m.flags_move(0u16)
+        m.charge(140 + 112)
+        return m.rts()
+    }
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(56 + 84)
+    if flags & 4 != 0 {
+        m.charge(70)
+        m.sync(0x0C95CC)?
+        Z80_BUS_CONTROL.write_word(mut m, 0)
+        m.flags_move(0u16)
+        m.charge(140 + 112)
+        return m.rts()
+    }
+    let pan_shadow = sound_channel.PAN_SHADOW.read(mut m, at_a5)
+    m.cpu.d[0].set_byte(0xB4)
+    m.cpu.d[1].set_byte(pan_shadow)
+    m.flags_move(pan_shadow)
+    m.charge(56 + 56 + 84 + 126)
+    m.call(code.SOUND_WRITE_CHANNEL_REG, 0x0C95CC)?
+    m.sync(0x0C95CC)?
+    Z80_BUS_CONTROL.write_word(mut m, 0)
+    m.flags_move(0u16)
+    m.charge(140 + 112)
+    m.rts()
+}

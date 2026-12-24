@@ -1,0 +1,73 @@
+namespace game
+
+priv const LIST_FOR_TEXT_RENDER_TO_VRAM_00793C: u32 = 0xE9E6
+priv const LISTED_BY_SCENE_ID_00793C: u32 = 0xE9EC
+
+pub fn level_frame_scene_phase_08_show_number_for_a_second(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00793C)?
+
+    let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+    let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+    let new_low_byte_of_vdp_register_shadow = vdp_register_shadow_02.to_u8() & 0xBF
+    m.cpu.d[0].set_word(vdp_register_shadow_02)
+    m.cpu.d[0].set_byte(new_low_byte_of_vdp_register_shadow)
+    m.cpu.a[6].set_long(VDP_CONTROL.address)
+    m.flags_move(new_low_byte_of_vdp_register_shadow)
+    m.charge(70 + 84 + 84 + 56)
+    m.sync(0x00E986)?
+    let low_byte_of_vdp_register_shadow = m.cpu.d[0].word()
+    VDP_CONTROL.write_word(mut m, low_byte_of_vdp_register_shadow)
+    m.flags_move(low_byte_of_vdp_register_shadow)
+    m.charge(56 + 140)
+    m.call(code.VRAM_CLEAR_PLANES, 0x00E98E)?
+    m.cpu.d[0].set_word(0xC720)
+    m.cpu.d[1].set_word(0x2000)
+    m.cpu.a[1].set_long(LIST_FOR_TEXT_RENDER_TO_VRAM_00793C)
+    m.flags_move(0x2000u16)
+    m.charge(56 + 56 + 56 + 140)
+    m.call(code.TEXT_RENDER_TO_VRAM, 0x00E9A0)?
+    let scene_id = SCENE_ID.read(mut m)
+    let entry = LISTED_BY_SCENE_ID_00793C.wrapping_add(sign_extended(scene_id.to_u16()))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_long(listed.to_u32())
+    m.flags_move(listed)
+    m.charge(28 + 84 + 98)
+    m.sync(0x00E9AA)?
+    VDP_CONTROL.write_long(mut m, 0x472C_0003)
+    m.cpu.d[1].set_word(0x2000)
+    m.cpu.d[7].set_word(0)
+    m.flags_move(0u16)
+    m.charge(196 + 56 + 56 + 140)
+    m.call(code.TEXT_NUMBER_RENDER, 0x00E9C2)?
+    let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+    let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+    let new_low_byte_of_vdp_register_shadow = vdp_register_shadow_02.to_u8() | 0x40
+    m.cpu.d[0].set_word(vdp_register_shadow_02)
+    m.cpu.d[0].set_byte(new_low_byte_of_vdp_register_shadow)
+    m.cpu.d[7].set_word(0x3B)
+    m.cpu.a[6].set_long(VDP_CONTROL.address)
+    m.flags_move(new_low_byte_of_vdp_register_shadow)
+    m.charge(56 + 84 + 84 + 56)
+    m.sync(0x00E9D4)?
+    let low_byte_of_vdp_register_shadow = m.cpu.d[0].word()
+    VDP_CONTROL.write_word(mut m, low_byte_of_vdp_register_shadow)
+    m.flags_move(low_byte_of_vdp_register_shadow)
+    m.charge(56)
+    while true {
+        m.sync(0x00E9D6)?
+        m.charge(140)
+        m.call(code.SOUND_COMMAND_PUMP, 0x00E9DC)?
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    let scene_phase = SCENE_PHASE.read(mut m)
+    SCENE_PHASE.write(mut m, scene_phase.wrapping_add(1))
+    m.flags_add(scene_phase, 1)
+    m.charge(112 + 112)
+    m.rts()
+}

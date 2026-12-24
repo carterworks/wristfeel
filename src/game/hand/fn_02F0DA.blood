@@ -1,0 +1,55 @@
+namespace game
+
+pub fn routine_98_init_from_record(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02F0DA)?
+
+    let object = m.cpu.a[0].long()
+    let at_a6 = m.cpu.a[6].long()
+    routine_98_spawn_record.OFFSET_Y.write(mut m, at_a6, 0x98)
+    let position_x = object_slot.POSITION_X.read(mut m, object)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_long(mut m, place_20, position_x)
+    let position_y = object_slot.POSITION_Y.read(mut m, object)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_long(mut m, place_24, position_y)
+    let at_a2 = m.cpu.a[2].long()
+    let offset_y = routine_98_spawn_record.OFFSET_Y.read(mut m, at_a2)
+    let place_24 = at_a6.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    write_word(mut m, place_24, word_24.wrapping_add(offset_y))
+    let animation = routine_98_spawn_record.ANIMATION.read(mut m, at_a2)
+    routine_98_spawn_record.START_DELAY.write(mut m, at_a6, animation)
+    let trail_word = routine_98_spawn_record.TRAIL_WORD.read(mut m, at_a2)
+    routine_98_object.TRAIL_WORD.write(mut m, at_a6, trail_word)
+    m.cpu.d[0].set_word(offset_y)
+    m.flags_add(word_24, offset_y)
+    m.flags_move(trail_word)
+    m.charge(84 + 196 + 196 + 84 + 112 + 140 + 140)
+    m.sync(0x02F0FE)?
+    let start_delay = routine_98_spawn_record.START_DELAY.read(mut m, at_a2)
+    routine_98_object.START_DELAY.write(mut m, at_a6, start_delay)
+    let layer = routine_98_spawn_record.LAYER.read(mut m, at_a2)
+    let place_05 = at_a6.wrapping_add(5)
+    write_byte(mut m, place_05, layer)
+    let acceleration_x = routine_98_spawn_record.ACCELERATION_X.read(mut m, at_a2)
+    let offset_x = routine_98_spawn_record.OFFSET_X.read(mut m, at_a2)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.d[0].set_word(acceleration_x)
+    m.cpu.d[1].set_word(offset_x)
+    m.charge(140 + 140 + 84 + 84 + 112)
+    if flags & 0x80 != 0 {
+        m.cpu.d[0].set_word(negated(acceleration_x))
+        m.cpu.d[1].set_word(negated(offset_x))
+        m.charge(56 + 28 + 28)
+    } else {
+        m.charge(70)
+    }
+    routine_98_object.ACCELERATION_X.write(mut m, at_a6, m.cpu.d[0].word())
+    let offset_x = m.cpu.d[1].word()
+    let place_20 = at_a6.wrapping_add(0x20)
+    let word_20 = read_word(mut m, place_20)
+    write_word(mut m, place_20, word_20.wrapping_add(offset_x))
+    m.flags_add(word_20, offset_x)
+    m.charge(84 + 112 + 112)
+    m.rts()
+}

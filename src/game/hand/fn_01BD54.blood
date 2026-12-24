@@ -1,0 +1,90 @@
+namespace game
+
+pub fn player_first_time_star(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01BD54)?
+
+    let level_data_index = read_byte(mut m, LEVEL_DATA_INDEX.address)
+    m.flags_cmp(level_data_index, 0x0F)
+    m.charge(112)
+    if level_data_index == 0x0F {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let level_object_init_bits = LEVEL_OBJECT_INIT_BITS.read(mut m)
+    LEVEL_OBJECT_INIT_BITS.write(mut m, level_object_init_bits | 1)
+    m.cpu.z.set(level_object_init_bits & 1 == 0)
+    m.charge(84 + 168)
+    if level_object_init_bits & 1 != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(84 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x01BD74)?
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0600)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 | 2)
+    let place_16 = at_a6.wrapping_add(0x16)
+    write_byte(mut m, place_16, 0)
+    let place_06 = at_a6.wrapping_add(6)
+    write_word(mut m, place_06, 0)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x66AE)
+    m.cpu.d[0].set_word(0x66AE)
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.cpu.a[4].set_long(at_a6)
+    m.flags_move(0x66AEu16)
+    m.charge(56 + 84 + 140 + 112 + 112 + 56 + 84 + 28 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x01BDA0)?
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0600)
+    let left_in_a4 = m.cpu.a[4].word()
+    let place_10 = at_a6.wrapping_add(0x10)
+    write_word(mut m, place_10, left_in_a4)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 | 2)
+    let place_16 = at_a6.wrapping_add(0x16)
+    write_byte(mut m, place_16, 2)
+    let place_17 = at_a6.wrapping_add(0x17)
+    write_byte(mut m, place_17, 0)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x66AE)
+    m.cpu.d[0].set_word(0x66AE)
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.flags_move(0x66AEu16)
+    m.charge(56 + 84 + 84 + 140 + 112 + 112 + 56 + 84 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x01BDCE)?
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0600)
+    let left_in_a4 = m.cpu.a[4].word()
+    let place_10 = at_a6.wrapping_add(0x10)
+    write_word(mut m, place_10, left_in_a4)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 | 2)
+    let place_16 = at_a6.wrapping_add(0x16)
+    write_byte(mut m, place_16, 2)
+    let place_17 = at_a6.wrapping_add(0x17)
+    write_byte(mut m, place_17, 1)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x66AE)
+    m.cpu.d[0].set_word(0x66AE)
+    m.flags_move(0x66AEu16)
+    m.charge(56 + 84 + 84 + 140 + 112 + 112 + 56 + 84 + 112)
+    m.rts()
+}

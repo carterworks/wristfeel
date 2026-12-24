@@ -1,0 +1,35 @@
+namespace game
+
+pub fn terrain_find_wall_left(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01FCEC)?
+
+    m.charge(126)
+    m.call(code.TERRAIN_CELL_LOOKUP_FROM_LEFT, 0x01FCF0)?
+    let left_in_d0 = m.cpu.d[0].word()
+    m.charge(28)
+    if left_in_d0 == 0 {
+        m.flags_move(left_in_d0)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(84)
+    if left_in_d0.to_i16() < 0 {
+        m.charge(70)
+        return terrain_find_wall_left_next_row(mut m)?
+    }
+    let left_in_d0 = m.cpu.d[0].word()
+    m.charge(84 + 56)
+    if left_in_d0 == 0x10 {
+        m.cpu.d[0].set_word(negated(m.cpu.d[0].word()))
+        m.charge(70 + 28)
+        return terrain_find_wall_left_next_row(mut m)?
+    }
+    let new_left_in_d1 = m.cpu.d[1].word() & 0x0F
+    let new_left_in_d0 = m.cpu.d[0].word().wrapping_add(new_left_in_d1)
+    m.cpu.d[0].set_word(new_left_in_d0)
+    m.cpu.d[3].set_long(0x0Fu16.wrapping_sub(new_left_in_d0).to_u32())
+    m.cpu.d[5].set_word(new_left_in_d1)
+    m.flags_sub(0x0Fu16, new_left_in_d0)
+    m.charge(56 + 28 + 56 + 28 + 28 + 28 + 112)
+    m.rts()
+}

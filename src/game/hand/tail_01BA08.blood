@@ -1,0 +1,17 @@
+namespace game
+
+priv const ANIMATION_LOW_BY_INDEX_01BA08: u32 = 0x01BA6E
+
+pub fn player_idle_choose_and_animate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(126)
+    m.call(code.PLAYER_IDLE_CHOOSE_VARIANT, 0x01BA0C)?
+    let player = m.cpu.a[0].long()
+    let at_a1 = ANIMATION_LOW_BY_INDEX_01BA08
+    let entry = at_a1.wrapping_add(sign_extended(m.cpu.d[0].word()))
+    let listed = read_byte(mut m, entry)
+    object_animation_bytes.ANIMATION_LOW.write(mut m, player, listed)
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_move(listed)
+    m.charge(84 + 154 + 112)
+    m.rts()
+}

@@ -1,0 +1,10 @@
+namespace game
+
+pub fn nametable_draw_blocks_slot_18_store_plain_from_offset(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x014388)?
+
+    m.cpu.d[1].set_long(0x9000_9000)
+    m.flags_move(0x9000_9000u32)
+    m.charge(70 + 84 + 70)
+    nametable_cell_quad_store(mut m)?
+}

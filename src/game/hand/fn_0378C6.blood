@@ -1,0 +1,27 @@
+namespace game
+
+pub fn spawn_cycler_object_init_child(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0378C6)?
+
+    let object = m.cpu.a[0].long()
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x02F4)
+    let spawn_index = spawn_cycler_object.SPAWN_INDEX.read(mut m, object)
+    let place_17 = at_a6.wrapping_add(0x17)
+    write_byte(mut m, place_17, spawn_index)
+    let spawn_index = spawn_cycler_object.SPAWN_INDEX.read(mut m, object)
+    m.cpu.d[0].set_byte(spawn_index.wrapping_add(1))
+    let new_spawn_index = m.cpu.d[0].word() & 3
+    spawn_cycler_object.SPAWN_INDEX.write(mut m, object, new_spawn_index.to_u8())
+    let x = level_object.X.read(mut m, object)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, x)
+    let y = level_object.Y.read(mut m, object)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, y)
+    m.cpu.d[0].set_word(new_spawn_index)
+    m.flags_add(spawn_index, 1)
+    m.flags_move(y)
+    m.charge(84 + 140 + 84 + 28 + 56 + 84 + 140 + 140 + 112)
+    m.rts()
+}

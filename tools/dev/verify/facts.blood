@@ -16,9 +16,11 @@ pub struct Facts {
     pub counters: Vec<Counter>
 }
 
-pub fn Facts.new(code: Code, leaf: Leaf, sync: Vec<i64>, rom: [u8], impossible: Vec<Edge>) -> Facts {
+pub fn Facts.new(
+    code: Code, leaf: Leaf, sync: Vec<i64>, ports: Set<i64>, rom: [u8], impossible: Vec<Edge>,
+) -> Facts {
     let never_taken = never_taken(leaf, rom)
-    let runs = runs_of(leaf, sync, rom)
+    let runs = runs_of(leaf, sync, ports, rom)
     if runs is .Some(runs) {
         for edge in leaf.edges { if !runs.can_pass(edge) && !never_taken.contains(edge) { never_taken.push(edge) } }
     }

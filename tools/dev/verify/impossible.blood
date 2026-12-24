@@ -21,7 +21,7 @@ priv fn edges_in(text: str) -> Vec<Edge> fails { dev.Failure } {
     found
 }
 
-priv fn address(text: str) -> i64 fails { dev.Failure } {
+pub fn address(text: str) -> i64 fails { dev.Failure } {
     translator.parse_hex(text.strip_prefix("0x") ?? text) catch { error => fail failed(move error) }
 }
 

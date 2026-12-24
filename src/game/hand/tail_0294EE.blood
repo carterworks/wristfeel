@@ -1,0 +1,13 @@
+namespace game
+
+priv const ANIMATIONS_0294EE: u32 = 0x02AA2C
+
+pub fn routine_2d0_return_to_walk(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    level_object.STATE.write(mut m, m.cpu.a[0].long(), 0x0C)
+    m.cpu.a[1].set_long(ANIMATIONS_0294EE)
+    m.flags_move(0x0Cu8)
+    m.charge(112 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x029500)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x029500)
+}

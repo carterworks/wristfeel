@@ -1,0 +1,38 @@
+namespace game
+
+pub fn routine_560_spawn_when_ready(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03317C)?
+
+    let routine_5b8_countdown = read_byte(mut m, ROUTINE_5B8_COUNTDOWN.address)
+    m.charge(84)
+    if routine_5b8_countdown != 0 {
+        m.flags_move(routine_5b8_countdown)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let object_screen_x = OBJECT_SCREEN_X.read(mut m)
+    let new_object_screen_x = object_screen_x.wrapping_sub(1)
+    OBJECT_SCREEN_X.write(mut m, new_object_screen_x)
+    m.flags_sub(object_screen_x, 1)
+    m.charge(84 + 112)
+    if new_object_screen_x.to_i16() >= 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x033194)?
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    write_byte(mut m, ROUTINE_5B8_COUNTDOWN.address, 1)
+    m.flags_move(1u8)
+    m.charge(56 + 112 + 126)
+    m.call(code.OBJECT_INIT_AS_ROUTINE_564_AT_PARENT, 0x0331A0)?
+    let place_16 = m.cpu.a[6].long().wrapping_add(0x16)
+    write_byte(mut m, place_16, 4)
+    m.flags_move(4u8)
+    m.charge(112 + 112)
+    m.rts()
+}

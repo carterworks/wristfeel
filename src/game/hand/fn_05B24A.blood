@@ -1,0 +1,165 @@
+namespace game
+
+priv const BLINK_MASK_BY_TIMER_LIMIT: u32 = 0x05B4B2
+
+pub fn level_object_slot_33_state_08_wait_then_clear_event(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05B24A)?
+
+    let object = m.cpu.a[0].long()
+    m.charge(70)
+    m.sync(0x05B3A2)?
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.charge(112)
+    if new_blink_mask.to_i16() >= 0 {
+        m.flags_sub(blink_mask, 1)
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    LEVEL_SCENE_EVENT_FLAG.write(mut m, 0)
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let scaled_timer_limit = timer_limit << 2
+    let at_a2 = BLINK_MASK_BY_TIMER_LIMIT
+    let entry = at_a2.wrapping_add(sign_extended(scaled_timer_limit))
+    let listed = read_word(mut m, entry)
+    m.cpu.x.set(timer_limit >> 14 & 1 != 0)
+    m.flags_move(listed)
+    m.cpu.d[1].set_word(listed)
+    m.cpu.d[2].set_word(scaled_timer_limit)
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(70 + 112 + 56 + 84 + 42 + 28 + 98)
+    if listed.to_i16() < 0 {
+        m.charge(70)
+        return level_object_slot_33_finish_count(mut m)?
+    }
+    object_slot.BLINK_MASK.write(mut m, object, listed)
+    let entry = at_a2.wrapping_add(sign_extended(scaled_timer_limit)).wrapping_add(2)
+    let listed = read_word(mut m, entry)
+    let value = at_a2.wrapping_add(sign_extended(listed))
+    m.cpu.d[1].set_long(value)
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.cpu.a[2].set_long(at_a2.wrapping_add(sign_extended(listed)))
+    m.flags_move(value)
+    m.charge(84 + 84 + 126 + 28 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x05B3D6)?
+    let object = m.cpu.a[0].long()
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x80)
+    let left_in_d1 = m.cpu.d[1].long()
+    let place_1C = at_a6.wrapping_add(0x1C)
+    write_long(mut m, place_1C, left_in_d1)
+    let place_42 = at_a6.wrapping_add(0x42)
+    write_word(mut m, place_42, 1)
+    let place_3A = at_a6.wrapping_add(0x3A)
+    write_word(mut m, place_3A, 0xE68C)
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    m.charge(84 + 112 + 112 + 112 + 112)
+    if timer_limit == 4 {
+        let place_3A = at_a6.wrapping_add(0x3A)
+        write_word(mut m, place_3A, 0xE68D)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let place_18 = at_a6.wrapping_add(0x18)
+    write_word(mut m, place_18, 0)
+    let place_44 = at_a6.wrapping_add(0x44)
+    write_word(mut m, place_44, 0)
+    m.flags_move(0u16)
+    m.charge(112 + 112)
+    m.sync(0x05B404)?
+    let left_in_d2 = m.cpu.d[2].word()
+    let multiply_clocks = 7 * mulu_extra_cycles(6)
+    let product = left_in_d2.to_u32() * 6
+    let new_product = product.to_u16().wrapping_add(0x50)
+    m.cpu.d[3].set_long(product)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, new_product)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, 0x40)
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let scaled_timer_limit = timer_limit << 2
+    let target = code.SCENE_GROUP_VELOCITY_Y_LOOKUP.wrapping_add(sign_extended(scaled_timer_limit))
+    m.cpu.d[2].set_word(scaled_timer_limit)
+    m.cpu.d[3].set_word(new_product)
+    m.flags_move(scaled_timer_limit)
+    m.cpu.c.set(timer_limit >> 14 & 1 != 0)
+    m.cpu.v.set(scaled_timer_limit.to_i16() >> 2 != timer_limit.to_i16())
+    m.cpu.x.set(timer_limit >> 14 & 1 != 0)
+    m.charge(28 + 294 + multiply_clocks + 56 + 84 + 112 + 84 + 42 + 28 + 154)
+    m.call(target, 0x05B422)?
+    let object = m.cpu.a[0].long()
+    if m.cpu.n.is_set() {
+        m.charge(70)
+        m.sync(0x05B488)?
+        let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+        object_slot.TIMER_LIMIT.write(mut m, object, timer_limit.wrapping_add(1))
+        m.flags_add(timer_limit, 1)
+        m.charge(112 + 112)
+        return m.rts()
+    }
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x05B42E)?
+    let object = m.cpu.a[0].long()
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x80)
+    let place_42 = at_a6.wrapping_add(0x42)
+    write_word(mut m, place_42, 4)
+    let place_3A = at_a6.wrapping_add(0x3A)
+    write_word(mut m, place_3A, 0xE68C)
+    let place_44 = at_a6.wrapping_add(0x44)
+    write_word(mut m, place_44, 0xFFFF)
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    m.charge(84 + 112 + 112 + 112 + 112)
+    if timer_limit == 4 {
+        let place_3A = at_a6.wrapping_add(0x3A)
+        write_word(mut m, place_3A, 0xE68D)
+        let place_44 = at_a6.wrapping_add(0x44)
+        write_word(mut m, place_44, 1)
+        m.charge(56 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    m.flags_cmp(timer_limit, 5)
+    m.charge(112)
+    if timer_limit == 5 {
+        let place_44 = at_a6.wrapping_add(0x44)
+        write_word(mut m, place_44, 2)
+        m.flags_move(2u16)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x05B466)?
+    let place_18 = at_a6.wrapping_add(0x18)
+    write_word(mut m, place_18, 0x1E)
+    let left_in_d2 = m.cpu.d[2].word()
+    let multiply_clocks = 7 * mulu_extra_cycles(6)
+    let product = left_in_d2.to_u32() * 6
+    let wide_product = product.to_u16()
+    let new_product = wide_product.wrapping_add(0x50)
+    m.cpu.d[3].set_long(product)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, new_product)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, 0xE0)
+    let left_in_d4 = m.cpu.d[4].long()
+    let place_1C = at_a6.wrapping_add(0x1C)
+    write_long(mut m, place_1C, left_in_d4)
+    let wide_object = object.to_u16()
+    let place_12 = at_a6.wrapping_add(0x12)
+    write_word(mut m, place_12, wide_object)
+    m.cpu.d[3].set_word(new_product)
+    m.flags_add(wide_product, 0x50)
+    m.flags_move(wide_object)
+    m.charge(112 + 28 + 294 + multiply_clocks + 56 + 84 + 112 + 112 + 84)
+    m.sync(0x05B488)?
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    object_slot.TIMER_LIMIT.write(mut m, object, timer_limit.wrapping_add(1))
+    m.flags_add(timer_limit, 1)
+    m.charge(112 + 112)
+    m.rts()
+}

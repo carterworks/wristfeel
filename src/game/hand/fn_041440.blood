@@ -1,0 +1,69 @@
+namespace game
+
+pub fn routine_538_spawn_burst_with_radius(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x041440)?
+
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 7
+    m.flags_move(new_frame_counter)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(84 + 56)
+    if new_frame_counter != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let orbit_radius = ORBIT_RADIUS.read(mut m)
+    m.charge(56 + 112)
+    if orbit_radius.to_i16() < 0x30 {
+        ORBIT_RADIUS.write(mut m, orbit_radius.wrapping_add(1))
+        m.flags_add(orbit_radius, 1)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.d[3].set_word(7)
+    m.cpu.d[7].set_long(0)
+    m.flags_move(7u16)
+    m.charge(28 + 56)
+    while true {
+        m.sync(0x04145C)?
+        m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+        m.charge(56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x041466)?
+        if m.cpu.z.is_set() {
+            m.charge(70)
+            break
+        }
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, 0x06D0)
+        let left_in_d7 = m.cpu.d[7].word()
+        let place_2C = at_a6.wrapping_add(0x2C)
+        write_word(mut m, place_2C, left_in_d7)
+        let place_02 = at_a6.wrapping_add(2)
+        let byte_02 = read_byte(mut m, place_02)
+        write_byte(mut m, place_02, byte_02 & 0xFD)
+        let left_in_d7 = m.cpu.d[7].long()
+        m.charge(84 + 84 + 84 + 140 + 70)
+        if left_in_d7 & 1 == 0 {
+            let place_02 = at_a6.wrapping_add(2)
+            let byte_02 = read_byte(mut m, place_02)
+            write_byte(mut m, place_02, byte_02 | 2)
+            m.charge(56 + 140)
+        } else {
+            m.charge(70)
+        }
+        let left_in_d7 = m.cpu.d[7].byte()
+        let remaining = m.cpu.d[3].word().wrapping_sub(1)
+        m.flags_add(left_in_d7, 1)
+        m.cpu.d[3].set_word(remaining)
+        m.cpu.d[7].set_byte(left_in_d7.wrapping_add(1))
+        m.charge(28)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

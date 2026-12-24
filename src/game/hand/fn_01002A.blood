@@ -1,0 +1,153 @@
+namespace game
+
+priv const LISTED_BY_INDEX_01002A: u32 = 0x0101E0
+priv const LISTED_BY_LISTED_01002A: u32 = 0x010222
+priv const LIST_FOR_SHOW_TWO_TEXTS: u32 = 0x0101A6
+priv const LISTED_BY_LISTED_2: u32 = 0x0101F2
+priv const LIST_FOR_SHOW_TWO_TEXTS_2: u32 = 0x010164
+priv const LIST_FOR_SHOW_TWO_TEXTS_3: u32 = 0x01018C
+
+pub fn routine_654_show_results(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01002A)?
+
+    let release_wait_flag = RELEASE_WAIT_FLAG.read(mut m)
+    let passed_d0 = m.cpu.d[0].byte()
+    m.cpu.d[0].set_byte(passed_d0.wrapping_sub(release_wait_flag))
+    let passed_d0_2 = m.cpu.d[0].word()
+    m.charge(84 + 56)
+    if passed_d0_2.to_i16() >= 0x64 {
+        let passed_d0_3 = m.cpu.d[0].word()
+        let level_script_timer = LEVEL_SCRIPT_TIMER.read(mut m)
+        LEVEL_SCRIPT_TIMER.write(mut m, level_script_timer.wrapping_sub(1))
+        m.cpu.d[0].set_word(passed_d0_3.wrapping_sub(0x64))
+        m.flags_sub(level_script_timer, 1)
+        m.charge(84 + 56 + 112)
+    } else {
+        m.flags_sub(passed_d0, release_wait_flag)
+        m.charge(70)
+    }
+    write_byte(mut m, VSCROLL_OFFSET.address, m.cpu.d[0].byte())
+    m.cpu.d[0].set_long(m.cpu.d[0].word().to_i16().to_u32())
+    m.cpu.d[4].set_long(1)
+    m.cpu.d[7].set_word(1)
+    m.flags_move(1u32)
+    m.charge(84 + 28 + 56 + 28 + 126)
+    m.call(code.ROUTINE_654_SPAWN_NUMBER, 0x01004E)?
+    let at_a6 = m.cpu.a[6].long()
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, 0xFE)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, 0xBE)
+    object_slot.BLINK_MASK.write(mut m, at_a6, 0x20)
+    let vscroll_offset_step = VSCROLL_OFFSET_STEP.read(mut m)
+    let level_script_timer = LEVEL_SCRIPT_TIMER.read(mut m)
+    let new_vscroll_offset_step = vscroll_offset_step.wrapping_sub(level_script_timer)
+    let new_vscroll_offset_step_2 = new_vscroll_offset_step.wrapping_sub(1)
+    let routine_460_cue_pattern_place = ROUTINE_460_CUE_PATTERN.address + 2
+    write_word(mut m, routine_460_cue_pattern_place, new_vscroll_offset_step_2)
+    m.cpu.d[0].set_long(new_vscroll_offset_step_2.to_i16().to_u32())
+    m.cpu.d[4].set_long(0)
+    m.cpu.d[7].set_word(1)
+    m.flags_sub(new_vscroll_offset_step, 1)
+    m.flags_move(0u32)
+    m.charge(112 + 112 + 112 + 84 + 84 + 28 + 84 + 28 + 56 + 28 + 126)
+    m.call(code.ROUTINE_654_SPAWN_NUMBER, 0x01007A)?
+    let at_a6 = m.cpu.a[6].long()
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, 0xEA)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, 0xBE)
+    object_slot.BLINK_MASK.write(mut m, at_a6, 0x20)
+    let scene_loaded_id = SCENE_LOADED_ID.read(mut m)
+    m.flags_cmp(scene_loaded_id, 0x15)
+    m.cpu.d[5].set_long(scene_loaded_id.to_u32())
+    m.charge(112 + 112 + 112 + 28 + 84 + 56)
+    if scene_loaded_id.to_i8() >= 0x15 {
+        m.cpu.d[5].set_long(0x10)
+        m.flags_move(0x10u32)
+        m.charge(56 + 28 + 70)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x01009E)?
+    let at_a5 = LISTED_BY_INDEX_01002A
+    let entry = at_a5.wrapping_add(sign_extended(m.cpu.d[5].word()))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[5].set_byte(listed)
+    let listed = m.cpu.d[5].word()
+    let scaled_listed = listed << 2
+    let routine_460_cue_pattern_place = ROUTINE_460_CUE_PATTERN.address + 2
+    let routine_460_cue_pattern_02 = read_long(mut m, routine_460_cue_pattern_place)
+    let at_a1 = short_address(SCENE_BEST_TIMES.address)
+    let entry = at_a1.wrapping_add(sign_extended(scaled_listed))
+    let listed_scene_best_times = read_long(mut m, entry)
+    m.cpu.x.set(listed >> 14 & 1 != 0)
+    m.flags_cmp(routine_460_cue_pattern_02, listed_scene_best_times)
+    m.cpu.d[0].set_long(routine_460_cue_pattern_02)
+    m.cpu.d[5].set_word(scaled_listed)
+    m.cpu.a[1].set_long(short_address(SCENE_BEST_TIMES.address))
+    m.cpu.a[5].set_long(at_a5)
+    m.charge(56 + 98 + 42 + 28 + 112 + 56 + 140)
+    if routine_460_cue_pattern_02.to_i32() < listed_scene_best_times.to_i32() {
+        let entry = at_a1.wrapping_add(sign_extended(scaled_listed))
+        write_long(mut m, entry, routine_460_cue_pattern_02)
+        m.flags_move(routine_460_cue_pattern_02)
+        m.charge(56 + 126)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0100BA)?
+    let routine_460_cue_pattern_place = ROUTINE_460_CUE_PATTERN.address + 2
+    let routine_460_cue_pattern_02 = read_long(mut m, routine_460_cue_pattern_place)
+    let at_a1 = LISTED_BY_LISTED_01002A
+    let entry = at_a1.wrapping_add(sign_extended(scaled_listed))
+    let listed = read_long(mut m, entry)
+    m.cpu.d[0].set_long(routine_460_cue_pattern_02)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(112 + 56 + 140)
+    if routine_460_cue_pattern_02.to_i32() < listed.to_i32() {
+        let left_in_a3 = m.cpu.a[3].long()
+        let place_before = m.cpu.a[7].long().wrapping_sub(4)
+        write_long(mut m, place_before, left_in_a3)
+        m.cpu.d[0].set_long(0x03E8)
+        m.cpu.a[7].set_long(place_before)
+        m.flags_move(0x03E8u32)
+        m.charge(56 + 84 + 84 + 140)
+        m.call(code.SCORE_ADD, 0x0100D6)?
+        m.cpu.d[0].set_byte(0x76)
+        m.flags_move(0x76u8)
+        m.charge(56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x0100E0)?
+        let at_a7 = m.cpu.a[7].long()
+        let saved = read_long(mut m, at_a7)
+        m.cpu.a[2].set_long(LIST_FOR_SHOW_TWO_TEXTS)
+        m.cpu.a[3].set_long(saved)
+        m.cpu.a[7].set_long(at_a7.wrapping_add(4))
+        m.charge(84 + 56 + 70)
+        return routine_654_show_two_texts(mut m)?
+    }
+    let routine_460_cue_pattern_place = ROUTINE_460_CUE_PATTERN.address + 2
+    let routine_460_cue_pattern_02 = read_long(mut m, routine_460_cue_pattern_place)
+    let at_a1 = LISTED_BY_LISTED_2
+    let entry = at_a1.wrapping_add(sign_extended(scaled_listed))
+    let listed = read_long(mut m, entry)
+    m.cpu.d[0].set_long(routine_460_cue_pattern_02)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(70 + 112 + 56 + 140)
+    if routine_460_cue_pattern_02.to_i32() >= listed.to_i32() {
+        m.cpu.a[2].set_long(LIST_FOR_SHOW_TWO_TEXTS_2)
+        m.flags_cmp(routine_460_cue_pattern_02, listed)
+        m.charge(70 + 56)
+        return routine_654_show_two_texts(mut m)?
+    }
+    let continues_remaining = CONTINUES_REMAINING.read(mut m)
+    CONTINUES_REMAINING.write(mut m, continues_remaining.wrapping_add(1))
+    m.cpu.d[0].set_byte(0x26)
+    m.flags_add(continues_remaining, 1)
+    m.flags_move(0x26u8)
+    m.charge(56 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x010106)?
+    m.cpu.a[2].set_long(LIST_FOR_SHOW_TWO_TEXTS_3)
+    m.charge(56 + 70)
+    routine_654_show_two_texts(mut m)?
+}

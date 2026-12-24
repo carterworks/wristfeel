@@ -1,0 +1,32 @@
+namespace game
+
+pub fn routine_5b8_slot_04_wait_then_open_exit(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02B604)?
+
+    let object = m.cpu.a[0].long()
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    let new_delay_frames = delay_frames.wrapping_sub(1)
+    object_slot.DELAY_FRAMES.write(mut m, object, new_delay_frames)
+    m.flags_sub(delay_frames, 1)
+    m.charge(70 + 112)
+    if new_delay_frames != 0 {
+        m.charge(70 + 70)
+        return routine_5b8_animate_and_draw(mut m)?
+    }
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x02B65E)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0150)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, 0x0580)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, 0x0188)
+    OBJECT_EVENT_UNREAD_FLAG.write(mut m, 0)
+    write_word(mut m, OBJECT_ANGLE_RAMP_TIMER.address, 0x06C0)
+    let object_x_fixed_place = OBJECT_X_FIXED.address + 1
+    write_byte(mut m, object_x_fixed_place, 1)
+    m.flags_move(1u8)
+    m.charge(84 + 112 + 112 + 112 + 140 + 112 + 70)
+    routine_5b8_animate_and_draw(mut m)?
+}

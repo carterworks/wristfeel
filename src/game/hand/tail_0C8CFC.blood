@@ -1,0 +1,26 @@
+namespace game
+
+pub fn sound_fm_modulation_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C8CFC)?
+    let at_a5 = m.cpu.a[5].long()
+    let detune = sound_channel.DETUNE.read(mut m, at_a5)
+    let extended_detune = detune.to_i8().to_u16()
+    let new_passed_d6 = m.cpu.d[6].word().wrapping_add(extended_detune)
+    let pitch = sound_channel.PITCH.read(mut m, at_a5)
+    let new_passed_d6_2 = new_passed_d6.wrapping_add(pitch)
+    let modulation_control = sound_channel.MODULATION_CONTROL.read(mut m, at_a5)
+    m.cpu.d[0].set_word(extended_detune)
+    m.cpu.d[6].set_word(new_passed_d6_2)
+    m.charge(84 + 28 + 28 + 84 + 84)
+    if modulation_control.to_i8() >= 0 {
+        m.flags_add(new_passed_d6, pitch)
+        m.flags_move(modulation_control)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let vibrato_accumulator = sound_channel.VIBRATO_ACCUMULATOR.read(mut m, at_a5)
+    m.cpu.d[6].set_word(new_passed_d6_2.wrapping_add(vibrato_accumulator))
+    m.flags_add(new_passed_d6_2, vibrato_accumulator)
+    m.charge(56 + 84 + 112)
+    m.rts()
+}

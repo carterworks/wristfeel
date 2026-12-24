@@ -1,0 +1,54 @@
+namespace game
+
+priv const ANIMATIONS_05180C: u32 = 0x0518F4
+
+pub fn routine_648_state_0c_animate_and_spawn_routine_5a0(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05180C)?
+
+    object_slot.ANIMATION.write(mut m, m.cpu.a[0].long(), 4)
+    m.cpu.a[1].set_long(ANIMATIONS_05180C)
+    m.flags_move(4u16)
+    m.charge(70 + 112 + 84 + 140)
+    m.call(code.OBJECT_ANIM_STEP, 0x051876)?
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFB)
+    m.charge(140)
+    if flags & 4 == 0 {
+        m.cpu.z.set(flags & 4 == 0)
+        m.charge(70 + 70)
+        return routine_648_request_tiles(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 8)
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    let new_random_value = random_value & 0x1F
+    object_slot.BLINK_MASK.write(mut m, object, 0x3B)
+    m.cpu.d[0].set_word(new_random_value.wrapping_add(0x14))
+    m.cpu.d[0].set_byte(0xA6)
+    m.flags_add(new_random_value, 0x14)
+    m.flags_move(0xA6u8)
+    m.charge(56 + 112 + 84 + 56 + 56 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x0518A0)?
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS).wrapping_add(2))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x0518AA)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x05A0)
+    let place_16 = at_a6.wrapping_add(0x16)
+    write_byte(mut m, place_16, 0x28)
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let new_camera_x = camera_x.wrapping_add(0x014A)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, new_camera_x)
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    let new_random_value = random_value & 0x3F
+    let new_random_value_4 = new_random_value.wrapping_add(0x80)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, new_random_value_4)
+    m.cpu.d[1].set_word(new_camera_x)
+    m.cpu.d[2].set_word(new_random_value_4)
+    m.flags_add(new_random_value, 0x80)
+    m.flags_move(new_random_value_4)
+    m.charge(84 + 112 + 84 + 56 + 84 + 84 + 56 + 56 + 84 + 70)
+    routine_648_request_tiles(mut m)?
+}

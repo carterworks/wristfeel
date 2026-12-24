@@ -1,0 +1,82 @@
+namespace game
+
+pub fn level_graphics_upload_two_planes(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x055056)?
+
+    Z80_BUS_CONTROL.write_word(mut m, 0x0100)
+    m.flags_move(0x0100u16)
+    m.charge(140)
+    while true {
+        m.sync(0x05505E)?
+        let z80_bus_control = Z80_BUS_CONTROL.read_byte(mut m)
+        m.cpu.z.set(z80_bus_control & 1 == 0)
+        m.charge(140)
+        if z80_bus_control & 1 != 0 {
+            m.charge(70)
+            continue
+        }
+        m.charge(56)
+        break
+    }
+    m.sync(0x055068)?
+    let at_a6 = m.cpu.a[6].long()
+    write_port_long(mut m, at_a6, 0x9413_9380)
+    m.flags_move(0x9413_9380u32)
+    m.charge(140)
+    m.sync(0x05506E)?
+    write_port_long(mut m, at_a6, 0x9680_9500)
+    m.flags_move(0x9680_9500u32)
+    m.charge(140)
+    m.sync(0x055074)?
+    write_port_word(mut m, at_a6, 0x977F)
+    m.flags_move(0x977Fu16)
+    m.charge(84)
+    m.sync(0x055078)?
+    write_port_word(mut m, at_a6, 0x6400)
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, 0x80)
+    m.cpu.a[7].set_long(place_before)
+    m.flags_move(0x80u16)
+    m.charge(84 + 84)
+    while true {
+        m.sync(0x055080)?
+        let z80_bus_control = Z80_BUS_CONTROL.read_byte(mut m)
+        m.cpu.z.set(z80_bus_control & 1 == 0)
+        m.charge(140)
+        if z80_bus_control & 1 != 0 {
+            m.charge(70)
+            continue
+        }
+        m.charge(56)
+        break
+    }
+    m.sync(0x05508A)?
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_word(mut m, at_a7)
+    let at_a6 = m.cpu.a[6].long()
+    write_port_word(mut m, at_a6, saved)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(2))
+    m.flags_move(saved)
+    m.charge(84)
+    m.sync(0x05508C)?
+    Z80_BUS_CONTROL.write_word(mut m, 0)
+    m.flags_move(0u16)
+    m.charge(140)
+    m.sync(0x055094)?
+    let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+    let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+    write_port_word(mut m, at_a6, vdp_register_shadow_02)
+    m.flags_move(vdp_register_shadow_02)
+    m.charge(112)
+    m.sync(0x055098)?
+    write_port_long(mut m, at_a6, 0x6400_0000)
+    m.flags_move(0x6400_0000u32)
+    m.charge(140)
+    m.sync(0x05509E)?
+    let level_block_tiles = read_word(mut m, LEVEL_BLOCK_TILES)
+    let port = at_a6.wrapping_add(0xFFFF_FFFC)
+    write_port_word(mut m, port, level_block_tiles)
+    m.flags_move(level_block_tiles)
+    m.charge(168)
+    m.jump(code.LEVEL_GRAPHICS_UPLOAD_SECOND_PLANE, 0x05509E)
+}

@@ -1,0 +1,78 @@
+namespace game
+
+pub fn sound_silence_channels(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C96C2)?
+
+    m.cpu.d[0].set_long(0x28)
+    m.cpu.d[2].set_long(2)
+    m.flags_move(0x28u32)
+    m.charge(28 + 28 + 126)
+    m.call(code.Z80_BUS_WAIT, 0x0C96CA)?
+    while true {
+        m.sync(0x0C96CA)?
+        let left_in_d2 = m.cpu.d[2].byte()
+        m.cpu.d[1].set_byte(left_in_d2)
+        m.flags_move(left_in_d2)
+        m.charge(28 + 126)
+        m.call(code.YM2612_WRITE_BANK0, 0x0C96D0)?
+        let left_in_d1 = m.cpu.d[1].byte()
+        m.cpu.d[1].set_byte(left_in_d1.wrapping_add(4))
+        m.flags_add(left_in_d1, 4)
+        m.charge(28 + 126)
+        m.call(code.YM2612_WRITE_BANK0, 0x0C96D6)?
+        let remaining = m.cpu.d[2].word().wrapping_sub(1)
+        m.cpu.d[2].set_word(remaining)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    m.cpu.d[0].set_long(0x40)
+    m.cpu.d[1].set_long(0x7F)
+    m.cpu.d[3].set_long(2)
+    m.flags_move(2u32)
+    m.charge(28 + 28 + 28)
+    while true {
+        m.sync(0x0C96E0)?
+        m.cpu.d[2].set_long(3)
+        m.flags_move(3u32)
+        m.charge(28)
+        while true {
+            m.sync(0x0C96E2)?
+            m.charge(126)
+            m.call(code.YM2612_WRITE_BANK0, 0x0C96E6)?
+            m.charge(126)
+            m.call(code.YM2612_WRITE_BANK1, 0x0C96EA)?
+            let left_in_d0 = m.cpu.d[0].word()
+            let remaining = m.cpu.d[2].word().wrapping_sub(1)
+            m.cpu.d[0].set_word(left_in_d0.wrapping_add(4))
+            m.cpu.d[2].set_word(remaining)
+            m.charge(28)
+            if remaining != 0xFFFF {
+                m.flags_add(left_in_d0, 4)
+                m.charge(70)
+                continue
+            }
+            m.charge(98)
+            break
+        }
+        let left_in_d0 = m.cpu.d[0].byte()
+        let remaining = m.cpu.d[3].word().wrapping_sub(1)
+        m.flags_sub(left_in_d0, 0x0F)
+        m.cpu.d[0].set_byte(left_in_d0.wrapping_sub(0x0F))
+        m.cpu.d[3].set_word(remaining)
+        m.charge(56)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.sync(0x0C96F8)?
+    Z80_BUS_CONTROL.write_word(mut m, 0)
+    m.flags_move(0u16)
+    m.charge(140 + 112)
+    m.rts()
+}

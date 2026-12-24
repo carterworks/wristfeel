@@ -1,0 +1,37 @@
+namespace game
+
+pub fn routine_460_slot_00_finish_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x030556)?
+
+    m.cpu.d[0].set_byte(0xC0)
+    m.flags_move(0xC0u8)
+    m.charge(70 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x0305FC)?
+    let object = m.cpu.a[0].long()
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+    let kill_line_falls_alone = read_word(mut m, KILL_LINE_FALLS_ALONE.address)
+    m.flags_add(substate, 4)
+    m.charge(112 + 112 + 84)
+    if kill_line_falls_alone != 0 {
+        m.charge(70)
+        return routine_460_finish_wait_and_play_sound(mut m)?
+    }
+    level_object.SUBSTATE.write(mut m, object, 0x18)
+    SPRITE_ENTRY_COUNT.write(mut m, 1)
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.flags_move(1u8)
+    m.charge(56 + 70 + 112 + 112 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x030648)?
+    let object = m.cpu.a[0].long()
+    if !m.cpu.z.is_set() {
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, 0x0468)
+        m.charge(70 + 84)
+        return routine_460_finish_wait_for_others(mut m)?
+    }
+    level_object.SUBSTATE.write(mut m, object, 4)
+    m.charge(56 + 112 + 70)
+    routine_460_finish_wait_for_others(mut m)?
+}

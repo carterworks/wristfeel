@@ -1,0 +1,22 @@
+namespace game
+
+pub fn sound_channel_write_register(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9956)?
+
+    let flags = sound_channel.FLAGS.read(mut m, m.cpu.a[5].long())
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(84)
+    if flags & 4 != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 126)
+    m.call(code.Z80_BUS_WAIT, 0x0C9960)?
+    m.charge(126)
+    m.call(code.SOUND_WRITE_CHANNEL_REG, 0x0C9964)?
+    m.sync(0x0C9964)?
+    Z80_BUS_CONTROL.write_word(mut m, 0)
+    m.flags_move(0u16)
+    m.charge(140 + 112)
+    m.rts()
+}

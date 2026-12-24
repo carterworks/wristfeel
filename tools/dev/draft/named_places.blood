@@ -24,7 +24,7 @@ pub struct NamedPlaces {
     all: Vec<dev.names.Named>
     /// The addresses that the evidence of each cites.
     cited: Vec<Vec<i64>>
-    functions: view Map<i64, str>
+    pub functions: view Map<i64, str>
 }
 
 /// Of the names for a place, the lowest is the best.
@@ -78,6 +78,14 @@ pub fn NamedPlaces.rom(places: NamedPlaces, address: i64) -> Option<str> {
     .None
 }
 
+/// The name of a port of the hardware.
+pub fn NamedPlaces.port(places: NamedPlaces, address: u32) -> Option<str> {
+    for place in places.all {
+        if place.kind == .Port && place.start == address.to_u64() { return .Some(std.text.upper(place.name)) }
+    }
+    .None
+}
+
 /// An address as a name and what to add to it.
 pub struct Address { pub name: str, pub offset: u32 }
 
@@ -96,7 +104,9 @@ priv fn constant(place: dev.names.Named) -> str {
 
 /// Where the variable is that this constant names.
 pub fn NamedPlaces.address_of(places: NamedPlaces, name: str) -> Option<u32> {
-    for place in places.all { if place.kind == .Variable && constant(place) == name { return .Some(place.start.to_u32()) } }
+    for place in places.all {
+        if place.kind is .Variable | .Port && constant(place) == name { return .Some(place.start.to_u32()) }
+    }
     .None
 }
 

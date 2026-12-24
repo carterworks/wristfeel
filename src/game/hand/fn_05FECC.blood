@@ -1,0 +1,63 @@
+namespace game
+
+priv const LISTED_BY_INDEX_05FECC: u32 = 0x060138
+
+pub fn level_object_slot_38_state_0c_follow_leader(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05FECC)?
+
+    let object = m.cpu.a[0].long()
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a2 = sign_extended(sprite_record)
+    let place_42 = at_a2.wrapping_add(0x42)
+    let word_42 = read_word(mut m, place_42)
+    let at_a4 = LISTED_BY_INDEX_05FECC
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    let scaled_countdown_reload = countdown_reload << 1
+    let at_a4_2 = at_a4.wrapping_add(sign_extended(word_42.wrapping_sub(0x18)))
+    let entry = at_a4_2.wrapping_add(sign_extended(scaled_countdown_reload))
+    let listed = read_byte(mut m, entry)
+    let entry = at_a4_2.wrapping_add(sign_extended(scaled_countdown_reload)).wrapping_add(1)
+    let listed_2 = read_byte(mut m, entry)
+    let extended_listed = listed.to_i8().to_u16()
+    let extended_listed_2 = listed_2.to_i8().to_u16()
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    m.cpu.d[0].set_word(scaled_countdown_reload)
+    m.cpu.d[1].set_long(extended_listed.to_u32())
+    m.cpu.d[2].set_long(extended_listed_2.to_u32())
+    m.cpu.d[3].set_word(velocity_x)
+    m.cpu.d[4].set_word(velocity_y)
+    m.cpu.a[2].set_long(at_a2)
+    m.cpu.a[4].set_long(at_a4_2)
+    m.flags_add(countdown_reload, countdown_reload)
+    m.flags_cmp(velocity_x, extended_listed)
+    m.charge(70 + 84 + 56 + 84 + 56 + 56 + 84 + 28 + 28 + 28 + 98 + 98 + 28 + 28 + 84 + 84 + 28)
+    m.sync(0x06007A)?
+    if velocity_x != extended_listed {
+        m.charge(56)
+        if velocity_x.to_i16() <= extended_listed.to_i16() {
+            let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+            object_slot.VELOCITY_X.write(mut m, object, velocity_x.wrapping_add(2))
+            m.flags_add(velocity_x, 2)
+            m.charge(56 + 112 + 70)
+            return level_object_slot_38_follow_leader_y(mut m)?
+        }
+        let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+        object_slot.VELOCITY_X.write(mut m, object, velocity_x.wrapping_sub(2))
+        m.flags_sub(velocity_x, 2)
+        m.charge(70 + 112 + 70)
+        return level_object_slot_38_follow_leader_y(mut m)?
+    }
+    m.charge(70 + 28)
+    if velocity_y != extended_listed_2 {
+        m.charge(56)
+        return level_object_slot_38_follow_leader_y(mut m)?
+    }
+    let place_42 = at_a2.wrapping_add(0x42)
+    let word_42 = read_word(mut m, place_42)
+    object_slot.COUNTDOWN.write(mut m, object, word_42)
+    level_object.STATE.write(mut m, object, 8)
+    m.flags_move(8u8)
+    m.charge(70 + 140 + 112 + 70)
+    level_object_slot_38_follow_leader_animated(mut m)?
+}

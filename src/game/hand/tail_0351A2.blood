@@ -1,0 +1,10 @@
+namespace game
+
+pub fn routine_4d8_return_to_pace(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    level_object.STATE.write(mut m, m.cpu.a[0].long(), 4)
+    m.flags_move(4u8)
+    m.charge(112 + 126)
+    m.call(code.ROUTINE_4D8_PACE_BETWEEN_BOUNDS, 0x0351AC)?
+    m.charge(70)
+    routine_4d8_animate_and_draw(mut m)?
+}

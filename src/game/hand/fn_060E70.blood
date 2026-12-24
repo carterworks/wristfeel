@@ -1,0 +1,29 @@
+namespace game
+
+priv const SPAWN_RECORDS_060E70: u32 = 0x060EA2
+
+pub fn text_spawn_slot_13_at_6080(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x060E70)?
+
+    m.cpu.d[5].set_word(0x6080)
+    m.cpu.d[6].set_word(5)
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS).wrapping_add(2))
+    m.cpu.a[2].set_long(SPAWN_RECORDS_060E70)
+    m.cpu.a[3].set_long(short_address(HINT_PALETTE_BUFFER))
+    m.flags_move(5u16)
+    m.charge(56 + 84 + 56 + 56 + 56 + 140)
+    m.call(code.TEXT_OBJECT_SPAWN, 0x060E8C)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x34)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 | 8)
+    let place_18 = at_a6.wrapping_add(0x18)
+    write_word(mut m, place_18, 0)
+    let left_in_a0 = m.cpu.a[0].word()
+    let place_3A = at_a6.wrapping_add(0x3A)
+    write_word(mut m, place_3A, left_in_a0)
+    m.flags_move(left_in_a0)
+    m.charge(84 + 140 + 112 + 84 + 112)
+    m.rts()
+}

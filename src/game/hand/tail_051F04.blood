@@ -1,0 +1,47 @@
+namespace game
+
+priv const COLOURS_051F04: u32 = 0x051E3A
+priv const COLOURS_2_051F04: u32 = 0x051E5A
+
+pub fn routine_674_fade_line(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let passed_d1 = m.cpu.d[1].word()
+    let new_passed_d1 = passed_d1.wrapping_sub(1)
+    m.flags_sub(passed_d1, 1)
+    m.cpu.d[1].set_word(new_passed_d1)
+    m.charge(28)
+    if new_passed_d1.to_i16() < 0 {
+        PALETTE_FADE_LEVEL.write(mut m, 0xFFF0)
+        m.flags_move(0xFFF0u16)
+        m.charge(56 + 112 + 70 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    m.sync(0x051F12)?
+    object_slot.COUNTDOWN.write(mut m, object, new_passed_d1)
+    let passed_d3 = m.cpu.d[3].word()
+    let passed_d2 = m.cpu.d[2].word()
+    let new_passed_d2 = passed_d2.wrapping_add(passed_d3)
+    m.flags_add(passed_d2, passed_d3)
+    m.cpu.d[2].set_word(new_passed_d2)
+    m.charge(84 + 28)
+    if new_passed_d2.to_i16() < 0 {
+        m.charge(70)
+        return routine_674_blend_lines(mut m)?
+    }
+    m.charge(56 + 56)
+    if new_passed_d2.to_i16() >= 0x10 {
+        m.charge(70)
+        return routine_674_blend_lines(mut m)?
+    }
+    object_slot.VELOCITY_X.write(mut m, object, new_passed_d2)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    m.cpu.d[1].set_word(velocity_x)
+    m.cpu.a[1].set_long(short_address(PALETTE_BUFFER).wrapping_add(0x20))
+    m.cpu.a[3].set_long(COLOURS_051F04)
+    m.cpu.a[4].set_long(COLOURS_2_051F04)
+    m.flags_move(velocity_x)
+    m.charge(56 + 84 + 84 + 84 + 84 + 56 + 140)
+    m.call(code.PALETTE_BLEND_ONE_LINE, 0x051F3E)?
+    routine_674_blend_lines(mut m)?
+}

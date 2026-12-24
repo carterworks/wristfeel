@@ -1,0 +1,91 @@
+namespace game
+
+priv const LISTED_0C979A: u32 = 0x0C8010
+priv const LISTED_2_0C979A: u32 = 0x0CC599
+priv const LIST_FOR_SOUND_DRIVER_RESET_STATE: u32 = 0x0CC875
+
+pub fn z80_program_upload(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C979A)?
+    Z80_RESET_CONTROL.write_word(mut m, 0x0100)
+    let data = LISTED_0C979A
+    let data_long = read_long(mut m, data)
+    m.cpu.a[6].set_long(data_long)
+    m.flags_move(0x0100u16)
+    m.charge(140 + 112)
+    m.sync(0x0C97A6)?
+    Z80_BUS_CONTROL.write_word(mut m, 0x0100)
+    m.flags_move(0x0100u16)
+    m.charge(140)
+    while true {
+        m.sync(0x0C97AE)?
+        let z80_bus_control = Z80_BUS_CONTROL.read_byte(mut m)
+        m.cpu.z.set(z80_bus_control & 1 == 0)
+        m.charge(140)
+        if z80_bus_control & 1 != 0 {
+            m.charge(70)
+            continue
+        }
+        m.charge(56)
+        break
+    }
+    m.cpu.d[0].set_word(0x02DB)
+    m.cpu.a[0].set_long(LISTED_2_0C979A)
+    m.cpu.a[1].set_long(Z80_RAM.address)
+    m.flags_move(0x02DBu16)
+    m.charge(84 + 84 + 56)
+    while true {
+        m.sync(0x0C97C8)?
+        let at_a0 = m.cpu.a[0].long()
+        let item = read_byte(mut m, at_a0)
+        let at_a1 = m.cpu.a[1].long()
+        write_port_byte(mut m, at_a1, item)
+        let remaining = m.cpu.d[0].word().wrapping_sub(1)
+        m.flags_move(item)
+        m.cpu.d[0].set_word(remaining)
+        m.cpu.a[0].set_long(at_a0.wrapping_add(1))
+        m.cpu.a[1].set_long(at_a1.wrapping_add(1))
+        m.charge(84)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    m.cpu.d[0].set_word(0x137E)
+    m.cpu.a[0].set_long(LIST_FOR_SOUND_DRIVER_RESET_STATE)
+    m.cpu.a[1].set_long(Z80_SAMPLE_TABLE.address)
+    m.flags_move(0x137Eu16)
+    m.charge(84 + 84 + 56)
+    while true {
+        m.sync(0x0C97DE)?
+        let at_a0 = m.cpu.a[0].long()
+        let item = read_byte(mut m, at_a0)
+        let at_a1 = m.cpu.a[1].long()
+        write_port_byte(mut m, at_a1, item)
+        let remaining = m.cpu.d[0].word().wrapping_sub(1)
+        m.flags_move(item)
+        m.cpu.d[0].set_word(remaining)
+        m.cpu.a[0].set_long(at_a0.wrapping_add(1))
+        m.cpu.a[1].set_long(at_a1.wrapping_add(1))
+        m.charge(84)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    m.sync(0x0C97E4)?
+    Z80_RESET_CONTROL.write_word(mut m, 0)
+    m.flags_move(0u16)
+    m.charge(140 + 28 + 28 + 28 + 28 + 28 + 28 + 28 + 28 + 28 + 28 + 28 + 28 + 28 + 28)
+    m.sync(0x0C9808)?
+    Z80_RESET_CONTROL.write_word(mut m, 0x0100)
+    m.flags_move(0x0100u16)
+    m.charge(140)
+    m.sync(0x0C9810)?
+    Z80_BUS_CONTROL.write_word(mut m, 0)
+    m.charge(140 + 70)
+    sound_driver_reset_state(mut m)?
+}

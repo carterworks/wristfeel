@@ -31,6 +31,12 @@ pub struct Writer {
     pub costs: view Map<i64, i64>
     /// The functions with files of their own, by the address where they start.
     pub shared: view Map<i64, str>
+    /// The operands that are a port.
+    pub ports: view Map<i64, Vec<translator.EA>>
+    /// The instruction that is being written.
+    pub address: i64
+    /// The instruction that needs a sync point, because the clocks before it depend on the way here.
+    pub unclear: Option<i64>
     pub lines: Vec<Line>
     pub depth: u64
     pub state: State
@@ -71,6 +77,7 @@ pub fn Writer.new(
     places: NamedPlaces,
     costs: Map<i64, i64>,
     shared: Map<i64, str>,
+    ports: Map<i64, Vec<translator.EA>>,
     rom_size: u32,
 ) -> Writer {
     let end = area.start
@@ -82,6 +89,9 @@ pub fn Writer.new(
         rom_size,
         costs,
         shared,
+        ports,
+        address: area.start,
+        unclear: .None,
         lines: [],
         depth: 1,
         state: State.new(),
@@ -99,7 +109,7 @@ pub fn Writer.new(
 
 /// Whether memory may be another after this statement.
 priv fn changes_memory(text: str) -> bool {
-    for step in ["write_", ".write(mut m", "m.push(", "m.sync(", "m.call("] { if text.contains(step) { return true } }
+    for step in ["write_", ".write(mut m", "m.push(", "m.sync(", "m.call(", "m.set_status("] { if text.contains(step) { return true } }
     false
 }
 
@@ -118,7 +128,8 @@ pub fn Writer.line(mut writer: Writer, text: str) {
 
 /// A name for a local that no other has.
 pub fn Writer.fresh(mut writer: Writer, hint: str) -> str {
-    let hint = if KEYWORDS.contains(" $hint ") { "${hint}_value" } else { hint.clone() }
+    let is_register = hint.len() == 2 && "ad".contains(hint[..1]) && "01234567".contains(hint[1..])
+    let hint = if is_register || KEYWORDS.contains(" $hint ") { "${hint}_value" } else { hint.clone() }
     let count = (writer.names.get_cloned(hint) ?? 0) + 1
     writer.names.insert(hint.clone(), count)
     if count == 1 { hint } else { "${hint}_$count" }
@@ -140,8 +151,12 @@ pub fn Writer.bind(mut writer: Writer, hint: str, value: Value) -> Value {
     Value { text: name, size: value.size, low }
 }
 
+/// Whether a read is of a port, which may answer something else each time and may do something.
+pub fn is_port_read(text: str) -> bool { text.contains("read_port_") || text.contains(".read_") }
+
 /// What is in memory, as the local that has it already or a new one.
 pub fn Writer.load(mut writer: Writer, read: Value, hint: str) -> Value {
+    if is_port_read(read.text) { return writer.bind(hint, read) }
     if writer.state.reads.find_index({ known => known.text == read.text }) is .Some(place) {
         return writer.state.reads[place].value.clone()
     }
@@ -236,6 +251,7 @@ pub fn Writer.settle(mut writer: Writer, live: u8) {
 /// A long instruction whose own `extra` clocks count too, but not what it always takes.
 pub fn Writer.refresh_skip(mut writer: Writer, extra: str) fails { dev.Failure } {
     let .Some(since) = writer.state.since.clone() else {
+        writer.unclear = .Some(writer.address)
         fail dev.Failure { message: "clocks since the last sync point differ" }
     }
     since.append_cloned(writer.clocks)

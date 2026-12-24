@@ -1,0 +1,116 @@
+namespace game
+
+pub fn level_object_slot_35_state_04_choose_with_pad(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05BC4A)?
+
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.flags_sub(blink_mask, 1)
+    m.charge(70 + 112)
+    if new_blink_mask.to_i16() >= 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let scene_loaded_id = SCENE_LOADED_ID.read(mut m)
+    let game_option_flags = GAME_OPTION_FLAGS.read(mut m)
+    m.flags_move(scene_loaded_id)
+    m.cpu.z.set(game_option_flags & 1 == 0)
+    m.cpu.d[0].set_long(scene_loaded_id.to_u32())
+    m.charge(70 + 112 + 28 + 84 + 112)
+    if game_option_flags & 1 != 0 {
+        m.charge(84)
+        m.sync(0x05BDA2)?
+        let size_b = read_byte(mut m, object_slot.SIZE_B.of(object))
+        m.charge(112)
+        if size_b & 4 != 0 {
+            let new_scene_loaded_id = scene_loaded_id.wrapping_sub(1)
+            m.flags_sub(scene_loaded_id, 1)
+            m.cpu.d[0].set_long(new_scene_loaded_id.to_u32())
+            m.charge(56 + 28)
+            if new_scene_loaded_id.to_i8() < 0 {
+                m.cpu.d[0].set_long(0x0B)
+                m.charge(56 + 28 + 112)
+                if size_b & 8 != 0 {
+                    m.charge(84)
+                    return level_object_slot_35_wrap_row_12(mut m)?
+                }
+                m.flags_move(0x0Bu32)
+                m.cpu.z.set(size_b & 8 == 0)
+                m.charge(70)
+                return level_object_slot_35_select(mut m)?
+            }
+            m.charge(70)
+        } else {
+            m.charge(70)
+        }
+        m.charge(112)
+        if size_b & 8 != 0 {
+            m.charge(84)
+            return level_object_slot_35_wrap_row_12(mut m)?
+        }
+        m.cpu.z.set(size_b & 8 == 0)
+        m.charge(70)
+        return level_object_slot_35_select(mut m)?
+    }
+    m.charge(70)
+    m.sync(0x05BDCA)?
+    let size_b = read_byte(mut m, object_slot.SIZE_B.of(object))
+    m.cpu.z.set(size_b & 4 == 0)
+    m.charge(112)
+    if size_b & 4 != 0 {
+        m.charge(56)
+        m.sync(0x05BDD2)?
+        let new_scene_loaded_id = scene_loaded_id.wrapping_sub(1)
+        m.flags_sub(scene_loaded_id, 1)
+        m.cpu.d[0].set_long(new_scene_loaded_id.to_u32())
+        m.charge(28)
+        if new_scene_loaded_id.to_i8() < 0 {
+            let size_b = read_byte(mut m, object_slot.SIZE_B.of(object))
+            m.cpu.d[0].set_long(0x14)
+            m.charge(56 + 28 + 112)
+            if size_b & 8 != 0 {
+                m.charge(56)
+                return level_object_slot_35_wrap_after_20(mut m)?
+            }
+            m.charge(70 + 112)
+            if size_b & 1 != 0 {
+                m.charge(56)
+                return level_object_slot_35_wrap_before_0(mut m)?
+            }
+            m.charge(70 + 112)
+            if size_b & 2 != 0 {
+                m.charge(56)
+                return level_object_slot_35_wrap_column(mut m)?
+            }
+            m.flags_move(0x14u32)
+            m.cpu.z.set(size_b & 2 == 0)
+            m.charge(70)
+            return level_object_slot_35_select(mut m)?
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    let size_b = read_byte(mut m, object_slot.SIZE_B.of(object))
+    m.charge(112)
+    if size_b & 8 != 0 {
+        m.charge(56)
+        return level_object_slot_35_wrap_after_20(mut m)?
+    }
+    m.charge(70 + 112)
+    if size_b & 1 != 0 {
+        m.charge(56)
+        return level_object_slot_35_wrap_before_0(mut m)?
+    }
+    m.charge(70 + 112)
+    if size_b & 2 != 0 {
+        m.charge(56)
+        return level_object_slot_35_wrap_column(mut m)?
+    }
+    m.cpu.z.set(size_b & 2 == 0)
+    m.charge(70)
+    level_object_slot_35_select(mut m)?
+}

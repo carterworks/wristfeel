@@ -1,0 +1,18 @@
+namespace game
+
+pub fn routine_94_spawn_splash_later(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02F242)?
+
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 1
+    m.flags_move(new_frame_counter)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.cpu.d[7].set_long(1)
+    m.charge(28 + 84 + 56)
+    if new_frame_counter != 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    routine_94_spawn_splash(mut m)?
+}

@@ -1,0 +1,110 @@
+namespace game
+
+priv const COLOURS_051EBE: u32 = 0x051E3A
+priv const COLOURS_2_051EBE: u32 = 0x051E5A
+
+pub fn routine_674_fade_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.flags_sub(blink_mask, 1)
+    m.charge(112)
+    if new_blink_mask.to_i16() >= 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    m.sync(0x051EC6)?
+    object_slot.BLINK_MASK.write(mut m, object, 4)
+    let countdown = object_slot.COUNTDOWN.read(mut m, object)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    let object_03f0_object = OBJECT_03F0_OBJECT.read(mut m)
+    let at_a2 = sign_extended(object_03f0_object)
+    let place_16 = at_a2.wrapping_add(0x16)
+    let byte_16 = read_byte(mut m, place_16)
+    m.cpu.d[0].set_byte(byte_16)
+    let new_byte = m.cpu.d[0].word() & 0x7F
+    m.cpu.d[0].set_word(new_byte)
+    m.cpu.d[1].set_word(countdown)
+    m.cpu.d[2].set_word(velocity_x)
+    m.cpu.d[3].set_long(1)
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(112 + 84 + 84 + 84 + 28 + 84 + 56 + 56)
+    if new_byte == 0x0C {
+        m.charge(70)
+        return routine_674_fade_line(mut m)?
+    }
+    m.flags_cmp(new_byte, 0x0C)
+    m.charge(56)
+    m.sync(0x051EE8)?
+    m.charge(56)
+    if new_byte == 0x11 {
+        m.charge(70)
+        return routine_674_fade_line(mut m)?
+    }
+    m.charge(56 + 56)
+    if new_byte == 0x13 {
+        m.charge(70)
+        return routine_674_fade_line(mut m)?
+    }
+    m.charge(56 + 56)
+    if new_byte != 0x0A {
+        let new_countdown = countdown.wrapping_add(1)
+        m.flags_add(countdown, 1)
+        m.flags_cmp(new_countdown, 0x10)
+        m.cpu.d[1].set_word(new_countdown)
+        m.charge(56 + 28 + 56)
+        if new_countdown.to_i16() >= 0x10 {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        m.charge(56 + 70)
+    } else {
+        m.cpu.d[3].set_long(0xFFFF_FFFF)
+        m.charge(70 + 28 + 28)
+        if velocity_x == 0 {
+            m.cpu.d[3].set_long(1)
+            m.charge(56 + 28)
+        } else {
+            m.charge(70)
+        }
+        let new_countdown = countdown.wrapping_sub(1)
+        m.flags_sub(countdown, 1)
+        m.cpu.d[1].set_word(new_countdown)
+        m.charge(28)
+        if new_countdown.to_i16() < 0 {
+            PALETTE_FADE_LEVEL.write(mut m, 0xFFF8)
+            m.flags_move(0xFFF8u16)
+            m.charge(56 + 112 + 70 + 112)
+            return m.rts()
+        }
+        m.charge(70)
+    }
+    m.sync(0x051F12)?
+    object_slot.COUNTDOWN.write(mut m, object, m.cpu.d[1].word())
+    let value = m.cpu.d[3].word()
+    let new_velocity_x = velocity_x.wrapping_add(value)
+    m.flags_add(velocity_x, value)
+    m.cpu.d[2].set_word(new_velocity_x)
+    m.charge(84 + 28)
+    if new_velocity_x.to_i16() < 0 {
+        m.charge(70)
+        return routine_674_blend_lines(mut m)?
+    }
+    m.charge(56 + 56)
+    if new_velocity_x.to_i16() >= 0x10 {
+        m.charge(70)
+        return routine_674_blend_lines(mut m)?
+    }
+    object_slot.VELOCITY_X.write(mut m, object, new_velocity_x)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    m.cpu.d[1].set_word(velocity_x)
+    m.cpu.a[1].set_long(short_address(PALETTE_BUFFER).wrapping_add(0x20))
+    m.cpu.a[3].set_long(COLOURS_051EBE)
+    m.cpu.a[4].set_long(COLOURS_2_051EBE)
+    m.flags_move(velocity_x)
+    m.charge(56 + 84 + 84 + 84 + 84 + 56 + 140)
+    m.call(code.PALETTE_BLEND_ONE_LINE, 0x051F3E)?
+    routine_674_blend_lines(mut m)?
+}

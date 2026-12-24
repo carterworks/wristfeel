@@ -1,0 +1,29 @@
+namespace game
+
+pub fn object_init_routine_5d4_at_pair_position(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03E7AC)?
+
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x05D4)
+    let place_08 = at_a6.wrapping_add(8)
+    write_long(mut m, place_08, 0x1FC79A)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x641A)
+    let place_38 = at_a6.wrapping_add(0x38)
+    write_word(mut m, place_38, 1)
+    let place_05 = at_a6.wrapping_add(5)
+    write_byte(mut m, place_05, 1)
+    let object_pair_position = read_word(mut m, OBJECT_PAIR_POSITION.address)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, object_pair_position)
+    let object_pair_position_place = OBJECT_PAIR_POSITION.address + 2
+    let object_pair_position_02 = read_word(mut m, object_pair_position_place)
+    let new_object_pair_position = object_pair_position_02.wrapping_sub(0x18)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, new_object_pair_position)
+    m.cpu.d[0].set_word(new_object_pair_position)
+    m.flags_sub(object_pair_position_02, 0x18)
+    m.flags_move(new_object_pair_position)
+    m.charge(84 + 168 + 112 + 112 + 112 + 84 + 84 + 84 + 56 + 84 + 112)
+    m.rts()
+}

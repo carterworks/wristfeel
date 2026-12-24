@@ -1,0 +1,60 @@
+namespace game
+
+priv const ANIMATIONS_023BCE: u32 = 0x024EB8
+
+pub fn routine_428_state_08_animate_and_fire(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x023BCE)?
+
+    let object = m.cpu.a[0].long()
+    write_word(mut m, object_slot.FRAME_TIMER.of(object), 1)
+    object_slot.ANIMATION.write(mut m, object, 0)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFB)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.flags_add(state, 4)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(70 + 112 + 112 + 140 + 112 + 112)
+    if flags & 4 != 0 {
+        level_object.STATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(56 + 112 + 70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x023CF4)
+    }
+    m.charge(70)
+    m.sync(0x023CC4)?
+    let frame_timer = read_word(mut m, object_slot.FRAME_TIMER.of(object))
+    m.flags_cmp(frame_timer, 3)
+    m.charge(112)
+    if frame_timer == 3 {
+        m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+        m.charge(56 + 56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x023CD6)?
+        let object = m.cpu.a[0].long()
+        if m.cpu.z.is_set() {
+            m.cpu.a[1].set_long(ANIMATIONS_023BCE)
+            m.charge(70 + 84 + 140)
+            m.call(code.OBJECT_ANIM_UPDATE, 0x023CF4)?
+            m.charge(84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x023CF4)
+        }
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, 0x042C)
+        let x = level_object.X.read(mut m, object)
+        let place_20 = at_a6.wrapping_add(0x20)
+        write_word(mut m, place_20, x)
+        let y = level_object.Y.read(mut m, object)
+        let place_24 = at_a6.wrapping_add(0x24)
+        write_word(mut m, place_24, y)
+        m.flags_move(y)
+        m.charge(56 + 84 + 140 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_023BCE)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x023CF4)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x023CF4)
+}

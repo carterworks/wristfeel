@@ -1,0 +1,110 @@
+namespace game
+
+priv const LIST_FOR_VDP_ADDRESS_COMMAND_005CC6: u32 = 0x59B0
+
+pub fn number_print_draw_digits(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x005CC6)?
+
+    let new_passed_d6 = m.cpu.d[6].word() & 1
+    let at_a2 = m.cpu.a[2].long()
+    m.cpu.d[7].set_word(new_passed_d6)
+    m.cpu.a[4].set_long(LIST_FOR_VDP_ADDRESS_COMMAND_005CC6)
+    m.cpu.a[5].set_long(at_a2.wrapping_add(0))
+    m.cpu.a[6].set_long(VDP_DATA.address)
+    m.flags_move(new_passed_d6)
+    m.charge(28 + 56 + 28 + 56 + 84)
+    while true {
+        m.sync(0x005CD8)?
+        let at_a5 = m.cpu.a[5].long()
+        let passed_d4 = m.cpu.d[4].word()
+        m.cpu.d[0].set_word(passed_d4)
+        m.cpu.a[2].set_long(at_a5.wrapping_add(0))
+        m.flags_move(passed_d4)
+        m.charge(28 + 28 + 140)
+        m.call(code.VDP_ADDRESS_COMMAND, 0x005CE2)?
+        m.sync(0x005CE2)?
+        let left_in_d0 = m.cpu.d[0].long()
+        let port = m.cpu.a[6].long().wrapping_add(4)
+        write_port_long(mut m, port, left_in_d0)
+        m.flags_move(left_in_d0)
+        m.charge(112)
+        while true {
+            m.sync(0x005CE6)?
+            let at_a2 = m.cpu.a[2].long()
+            let item = read_byte(mut m, at_a2)
+            m.cpu.d[0].set_long(item.to_u32())
+            m.cpu.d[2].set_long(0)
+            m.cpu.a[2].set_long(at_a2.wrapping_add(1))
+            m.charge(28 + 28 + 56)
+            if item.to_i8() < 0 {
+                m.charge(70)
+                break
+            }
+            let new_item = item.wrapping_sub(0x20)
+            m.cpu.d[0].set_long(new_item.to_u32())
+            m.charge(56 + 56)
+            if new_item != 0 {
+                let new_item_2 = new_item & 0x3F
+                let entry = m.cpu.a[4].long().wrapping_add(sign_extended(new_item_2.to_u16()))
+                let listed = read_byte(mut m, entry)
+                let left_in_d6 = m.cpu.d[6].byte()
+                m.cpu.d[0].set_long(new_item_2.to_u32())
+                m.cpu.d[2].set_long(listed.to_u32())
+                m.charge(56 + 56 + 98 + 28)
+                if left_in_d6 != 0 {
+                    let left_in_d6 = m.cpu.d[6].long()
+                    m.charge(56 + 70)
+                    if left_in_d6 & 4 == 0 {
+                        let scaled_listed = listed << 1
+                        let left_in_d5 = m.cpu.d[5].word()
+                        let wide_listed = scaled_listed.to_u16()
+                        let new_listed = wide_listed.wrapping_add(left_in_d5)
+                        m.cpu.d[2].set_long(new_listed.to_u32())
+                        m.flags_add(wide_listed, left_in_d5)
+                        m.charge(70 + 28 + 28)
+                        m.sync(0x005D0E)?
+                        let at_a6 = m.cpu.a[6].long()
+                        write_port_word(mut m, at_a6, new_listed)
+                        m.flags_move(new_listed)
+                        m.charge(56 + 70)
+                        continue
+                    }
+                    let scaled_listed = listed << 2
+                    m.cpu.d[2].set_long(scaled_listed.to_u32())
+                    m.charge(56 + 42 + 28 + 70)
+                } else {
+                    m.charge(70)
+                }
+                let left_in_d5 = m.cpu.d[5].word()
+                let listed = m.cpu.d[2].word()
+                m.cpu.d[2].set_word(listed.wrapping_add(left_in_d5))
+                m.flags_add(listed, left_in_d5)
+                m.charge(28)
+            } else {
+                m.flags_sub(item, 0x20)
+                m.charge(70)
+            }
+            m.sync(0x005D0E)?
+            let listed = m.cpu.d[2].word()
+            let at_a6 = m.cpu.a[6].long()
+            write_port_word(mut m, at_a6, listed)
+            m.flags_move(listed)
+            m.charge(56 + 70)
+        }
+        let left_in_d4 = m.cpu.d[4].word()
+        let left_in_d5 = m.cpu.d[5].word()
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_add(left_in_d5, 1)
+        m.cpu.d[4].set_word(left_in_d4.wrapping_add(0x80))
+        m.cpu.d[5].set_word(left_in_d5.wrapping_add(1))
+        m.cpu.d[7].set_word(remaining)
+        m.charge(56 + 28)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

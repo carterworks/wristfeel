@@ -1,0 +1,31 @@
+namespace game
+
+priv const LISTED_BY_INDEX_01C0AA: u32 = 0x01C0CA
+priv const LISTED_BY_INDEX_2_01C0AA: u32 = 0x01C0CB
+
+pub fn routine_604_place_from_list(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01C0AA)?
+    let scaled_passed_d0 = m.cpu.d[0].word() << 1
+    let entry = LISTED_BY_INDEX_01C0AA.wrapping_add(sign_extended(scaled_passed_d0))
+    let listed = read_byte(mut m, entry)
+    let entry = LISTED_BY_INDEX_2_01C0AA.wrapping_add(sign_extended(scaled_passed_d0))
+    let listed_2 = read_byte(mut m, entry)
+    let extended_listed = listed_2.to_i8().to_u16()
+    let at_a1 = m.cpu.a[1].long()
+    let x = level_object.X.read(mut m, at_a1)
+    let new_listed = listed.to_i8().to_u16().wrapping_add(x)
+    let y = level_object.Y.read(mut m, at_a1)
+    let new_listed_2 = extended_listed.wrapping_add(y)
+    let at_a6 = m.cpu.a[6].long()
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, new_listed)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, new_listed_2)
+    m.cpu.d[0].set_word(scaled_passed_d0)
+    m.cpu.d[1].set_word(new_listed)
+    m.cpu.d[2].set_word(new_listed_2)
+    m.flags_add(extended_listed, y)
+    m.flags_move(new_listed_2)
+    m.charge(28 + 98 + 98 + 28 + 28 + 84 + 84 + 84 + 84 + 112)
+    m.rts()
+}

@@ -1,0 +1,144 @@
+namespace game
+
+pub fn routine_24_slot_10_pull_arms_in(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01ECC0)?
+
+    let player = m.cpu.a[0].long()
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.charge(70 + 112)
+    if motion_flags & 2 == 0 {
+        let status = player_object_layout.STATUS.read(mut m, player)
+        m.cpu.z.set(status & 2 == 0)
+        m.charge(84 + 112)
+        if status & 2 == 0 {
+            m.charge(70 + 126)
+            m.call(code.PLAYER_FOLLOW_FLOOR, 0x0178BC)?
+            m.charge(126)
+            m.call(code.PLAYER_PUSH_OUT_OF_WALLS_ON_GROUND, 0x0178C0)?
+            let state = player_object_layout.STATE.read(mut m, m.cpu.a[0].long())
+            m.charge(112)
+            if state != 0x14 {
+                m.charge(84)
+                return player_state_pull_arms_in(mut m)?
+            }
+            m.charge(70)
+            return player_reach_cancel_and_animate(mut m)?
+        }
+        let next = player_object_layout.NEXT.read(mut m, player)
+        m.flags_move(next)
+        m.charge(56 + 84)
+        if next != 0 {
+            m.charge(70 + 140)
+            m.call(code.PLAYER_APPLY_PULL_VELOCITY, 0x0178B6)?
+            m.charge(70)
+            return player_state_pull_arms_in(mut m)?
+        }
+        m.charge(56)
+        m.sync(0x0178A2)?
+        let status = player_object_layout.STATUS.read(mut m, player)
+        player_object_layout.STATUS.write(mut m, player, status & 0xFD)
+        let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+        player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags | 2)
+        m.charge(140 + 140 + 70)
+        return player_state_pull_arms_in(mut m)?
+    }
+    let level_flag = player_object_layout.LEVEL_FLAG.read(mut m, player)
+    m.cpu.z.set(level_flag & 1 == 0)
+    m.charge(70 + 112)
+    if level_flag & 1 != 0 {
+        m.charge(56 + 140)
+        m.call(code.LEVEL_OBJECT_SLOTS_CLEAR_HANDLERS, 0x017954)?
+        let player_3 = m.cpu.a[0].long()
+        let level_flag = player_object_layout.LEVEL_FLAG.read(mut m, player_3)
+        player_object_layout.LEVEL_FLAG.write(mut m, player_3, level_flag & 0xFD)
+        player_object_layout.ANIMATION_ID.write(mut m, player_3, 0x26)
+        let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player_3)
+        player_object_layout.MOTION_FLAGS.write(mut m, player_3, motion_flags & 0xFB)
+        player_object_layout.STATE.write(mut m, player_3, 0)
+        m.flags_move(0u8)
+        m.charge(140 + 112 + 140 + 112 + 84)
+        return player_update_on_wall(mut m)?
+    }
+    m.charge(70 + 126)
+    m.call(code.PLAYER_AIR_INPUT, 0x017976)?
+    m.charge(126)
+    m.call(code.FALL_WITH_SPEED_CAP, 0x01797A)?
+    m.charge(126)
+    m.call(code.OBJECT_APPLY_LIMITS, 0x01797E)?
+    m.charge(126)
+    m.call(code.PLAYER_TOUCH_FLOOR_OR_CEILING, 0x017982)?
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, m.cpu.a[0].long())
+    m.cpu.z.set(motion_flags & 4 == 0)
+    m.charge(112)
+    if motion_flags & 4 == 0 {
+        m.charge(70)
+        return m.jump(code.PALETTE_FADE_UPDATE, 0x017988)
+    }
+    m.charge(84 + 126)
+    m.call(code.PLAYER_PUSH_OUT_OF_WALLS_IN_AIR, 0x017990)?
+    let state = player_object_layout.STATE.read(mut m, m.cpu.a[0].long())
+    m.flags_cmp(state, 0x14)
+    m.charge(112)
+    if state == 0x14 {
+        m.charge(70)
+        return player_reach_cancel_and_animate(mut m)?
+    }
+    m.charge(84 + 140)
+    m.call(code.PLAYER_ANIMATE_BY_MOVE_ANGLE_AND_FADE, 0x0179A0)?
+    let player = m.cpu.a[0].long()
+    let interaction_mode = player_object_layout.INTERACTION_MODE.read(mut m, player)
+    player_object_layout.INTERACTION_MODE.write(mut m, player, interaction_mode.wrapping_sub(6))
+    m.flags_sub(interaction_mode, 6)
+    m.charge(112)
+    if interaction_mode.to_i8() <= 6 {
+        m.charge(70)
+        return player_state_reach_cancel(mut m)?
+    }
+    m.charge(56 + 140)
+    m.call(code.OBJECT_HOTSPOT_UPDATE, 0x0179AC)?
+    m.charge(140)
+    m.call(code.OBJECT_SPRITE_POSITION, 0x0179B2)?
+    m.charge(140)
+    m.call(code.PLAYER_REACH_PROBE_TERRAIN, 0x0179B8)?
+    let player = m.cpu.a[0].long()
+    let left_in_d3 = m.cpu.d[3].word()
+    m.charge(28)
+    if left_in_d3.to_i16() >= 0 {
+        let interaction_mode = player_object_layout.INTERACTION_MODE.read(mut m, player)
+        m.flags_move(interaction_mode)
+        m.charge(56 + 84)
+        if interaction_mode.to_i8() > 0 {
+            m.charge(56 + 112)
+            return m.rts()
+        }
+        m.charge(70)
+        return player_state_reach_cancel(mut m)?
+    }
+    let left_in_d5 = m.cpu.d[5].word()
+    REACHED_TERRAIN_ATTRIBUTES.write(mut m, left_in_d5)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.flags_move(left_in_d5)
+    m.cpu.z.set(motion_flags & 4 == 0)
+    m.charge(70 + 84 + 84 + 112)
+    if motion_flags & 4 == 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let left_in_d5 = m.cpu.d[5].word()
+    m.cpu.d[0].set_word(left_in_d5)
+    let left_in_d5_3 = m.cpu.d[0].long()
+    m.charge(70 + 28 + 70)
+    if left_in_d5_3 & 0x8000 != 0 {
+        player_object_layout.STATE.write(mut m, player, 0x0A)
+        m.flags_move(0x0Au8)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+    let new_left_in_d5 = left_in_d5 & 0xFF
+    let scaled_left_in_d5 = new_left_in_d5 << 1
+    let scaled_left_in_d5_2 = scaled_left_in_d5 << 1
+    m.cpu.d[0].set_word(scaled_left_in_d5_2)
+    m.flags_add(scaled_left_in_d5, scaled_left_in_d5)
+    m.charge(70 + 56 + 28 + 28 + 98)
+    m.jump(code.ROUTINE_24_STATE_00_ENTER_STATE_4.wrapping_add(sign_extended(scaled_left_in_d5_2)), 0x0162E8)
+}

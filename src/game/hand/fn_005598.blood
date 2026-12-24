@@ -1,0 +1,306 @@
+namespace game
+
+pub fn level_object_stream_update(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x005598)?
+
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let camera_previous_x = CAMERA_PREVIOUS_X.read(mut m)
+    m.cpu.d[1].set_word(camera_x)
+    m.cpu.d[2].set_word(camera_previous_x)
+    m.charge(84 + 84 + 28)
+    if camera_x == camera_previous_x {
+        let camera_y = read_word(mut m, CAMERA_Y.address)
+        let camera_previous_y = CAMERA_PREVIOUS_Y.read(mut m)
+        m.cpu.d[2].set_word(camera_y)
+        m.cpu.d[3].set_word(camera_previous_y)
+        m.charge(70 + 84 + 84 + 28)
+        if camera_y != camera_previous_y {
+            m.charge(84)
+            return level_object_stream_spawn_in_view(mut m)?
+        }
+        m.flags_cmp(camera_y, camera_previous_y)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(84)
+    if camera_x.to_i16() < camera_previous_x.to_i16() {
+        let level_stream_end_entry = LEVEL_STREAM_END_ENTRY.read(mut m)
+        let level_stream_end_record = LEVEL_STREAM_END_RECORD.read(mut m)
+        let camera_y = read_word(mut m, CAMERA_Y.address)
+        let new_camera_x = camera_x.wrapping_add(0xA0)
+        let new_camera_y = camera_y.wrapping_add(0x70)
+        let new_camera_x_2 = new_camera_x.wrapping_add(0x0220)
+        let place_18 = level_stream_end_record.wrapping_add(0x18)
+        let word_18 = read_word(mut m, place_18)
+        m.flags_add(new_camera_x, 0x0220)
+        m.flags_move(word_18)
+        m.cpu.d[1].set_word(new_camera_x)
+        m.cpu.d[2].set_word(new_camera_y)
+        m.cpu.d[3].set_word(new_camera_x_2)
+        m.cpu.a[3].set_long(sign_extended(level_stream_end_entry))
+        m.cpu.a[4].set_long(level_stream_end_record)
+        m.charge(70 + 84 + 112 + 84 + 56 + 56 + 28 + 56 + 84)
+        if word_18 == 0 {
+            m.charge(70)
+            return level_object_stream_set_start(mut m)?
+        }
+        let place_04 = level_stream_end_record.wrapping_add(4)
+        let word_04 = read_word(mut m, place_04)
+        m.cpu.d[4].set_word(word_04)
+        m.flags_move(word_04)
+        m.charge(56 + 84)
+        while true {
+            m.sync(0x005742)?
+            let limit = m.cpu.d[3].word()
+            let word = m.cpu.d[4].word()
+            m.flags_cmp(word, limit)
+            m.charge(28)
+            if word >= limit {
+                m.charge(56 + 126)
+                m.call(code.LEVEL_STREAM_MARK_OUT_OF_REACH, 0x00574A)?
+                let at_a4 = m.cpu.a[4].long()
+                let at_a3 = m.cpu.a[3].long()
+                let at_a4_2 = at_a4.wrapping_sub(0x1A)
+                let place_18 = at_a4_2.wrapping_add(0x18)
+                let word_18 = read_word(mut m, place_18)
+                m.flags_move(word_18)
+                m.cpu.a[3].set_long(at_a3.wrapping_sub(4))
+                m.cpu.a[4].set_long(at_a4_2)
+                m.charge(56 + 56 + 84)
+                if word_18 == 0 {
+                    m.charge(70)
+                    return level_object_stream_set_start(mut m)?
+                }
+                let place_04 = at_a4_2.wrapping_add(4)
+                let word_04 = read_word(mut m, place_04)
+                m.cpu.d[4].set_word(word_04)
+                m.flags_move(word_04)
+                m.charge(56 + 84 + 70)
+                continue
+            }
+            m.charge(70)
+            break
+        }
+        LEVEL_STREAM_END_ENTRY.write(mut m, m.cpu.a[3].word())
+        let value = m.cpu.a[4].long()
+        LEVEL_STREAM_END_RECORD.write(mut m, value)
+        m.flags_move(value)
+        m.charge(84 + 112)
+        while true {
+            m.sync(0x005766)?
+            let limit = m.cpu.d[1].word()
+            let word_04 = m.cpu.d[4].word()
+            m.charge(28)
+            if word_04.to_i16() >= limit.to_i16() {
+                m.flags_cmp(word_04, limit)
+                m.charge(56 + 126)
+                m.call(code.LEVEL_STREAM_MARK_OUT_OF_REACH, 0x00576E)?
+                let at_a4 = m.cpu.a[4].long()
+                let at_a3 = m.cpu.a[3].long()
+                let at_a4_3 = at_a4.wrapping_sub(0x1A)
+                let place_18 = at_a4_3.wrapping_add(0x18)
+                let word_18 = read_word(mut m, place_18)
+                m.flags_move(word_18)
+                m.cpu.a[3].set_long(at_a3.wrapping_sub(4))
+                m.cpu.a[4].set_long(at_a4_3)
+                m.charge(56 + 56 + 84)
+                if word_18 == 0 {
+                    m.charge(70)
+                    return level_object_stream_set_start(mut m)?
+                }
+                let place_04 = at_a4_3.wrapping_add(4)
+                let word_04 = read_word(mut m, place_04)
+                m.cpu.d[4].set_word(word_04)
+                m.flags_move(word_04)
+                m.charge(56 + 84 + 70)
+                continue
+            }
+            m.charge(70)
+            break
+        }
+        let left_in_d1 = m.cpu.d[1].word()
+        let new_left_in_d1 = left_in_d1.wrapping_sub(0x0220)
+        m.flags_sub(left_in_d1, 0x0220)
+        m.cpu.d[3].set_word(new_left_in_d1)
+        m.charge(28 + 56)
+        if new_left_in_d1.to_i16() < 0 {
+            m.cpu.d[3].set_long(0)
+            m.flags_move(0u32)
+            m.charge(56 + 28)
+        } else {
+            m.charge(70)
+        }
+        while true {
+            m.sync(0x00578C)?
+            let limit = m.cpu.d[3].word()
+            let word_04 = m.cpu.d[4].word()
+            m.flags_cmp(word_04, limit)
+            m.charge(28)
+            if word_04.to_i16() < limit.to_i16() {
+                m.charge(70)
+                break
+            }
+            m.charge(56 + 126)
+            m.call(code.LEVEL_OBJECT_STREAM_SPAWN_RECORD, 0x005794)?
+            let at_a4 = m.cpu.a[4].long()
+            let at_a3 = m.cpu.a[3].long()
+            let at_a4_4 = at_a4.wrapping_sub(0x1A)
+            let place_18 = at_a4_4.wrapping_add(0x18)
+            let word_18 = read_word(mut m, place_18)
+            m.flags_move(word_18)
+            m.cpu.a[3].set_long(at_a3.wrapping_sub(4))
+            m.cpu.a[4].set_long(at_a4_4)
+            m.charge(56 + 56 + 84)
+            if word_18 == 0 {
+                m.charge(70)
+                return level_object_stream_set_start(mut m)?
+            }
+            let place_04 = at_a4_4.wrapping_add(4)
+            let word_04 = read_word(mut m, place_04)
+            m.cpu.d[4].set_word(word_04)
+            m.flags_move(word_04)
+            m.charge(56 + 84 + 70)
+        }
+        LEVEL_STREAM_START_RECORD.write(mut m, m.cpu.a[4].long())
+        let value = m.cpu.a[3].word()
+        LEVEL_STREAM_START_ENTRY.write(mut m, value)
+        m.flags_move(value)
+        m.charge(112 + 84 + 112)
+        return m.rts()
+    }
+    let level_stream_start_entry = LEVEL_STREAM_START_ENTRY.read(mut m)
+    let level_stream_start_record = LEVEL_STREAM_START_RECORD.read(mut m)
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    let new_camera_x = camera_x.wrapping_add(0xA0)
+    let new_camera_x_4 = new_camera_x.wrapping_sub(0x0220)
+    m.flags_sub(new_camera_x, 0x0220)
+    m.cpu.d[1].set_word(new_camera_x)
+    m.cpu.d[2].set_word(camera_y.wrapping_add(0x70))
+    m.cpu.d[3].set_word(new_camera_x_4)
+    m.cpu.a[3].set_long(sign_extended(level_stream_start_entry))
+    m.cpu.a[4].set_long(level_stream_start_record)
+    m.charge(84 + 70 + 84 + 112 + 84 + 56 + 56 + 28 + 56)
+    if new_camera_x_4.to_i16() < 0 {
+        m.cpu.d[3].set_long(0)
+        m.flags_move(0u32)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0056A6)?
+    let routine = level_layout_entry.ROUTINE.read(mut m, level_stream_start_record)
+    m.charge(56)
+    if routine == 0 {
+        m.charge(70)
+        return level_object_stream_set_end(mut m)?
+    }
+    let place_04 = level_stream_start_record.wrapping_add(4)
+    let word_04 = read_word(mut m, place_04)
+    m.cpu.d[4].set_word(word_04)
+    m.flags_move(word_04)
+    m.charge(56 + 84)
+    while true {
+        m.sync(0x0056AE)?
+        let limit = m.cpu.d[3].word()
+        let word_04 = m.cpu.d[4].word()
+        m.flags_cmp(word_04, limit)
+        m.charge(28)
+        if word_04 < limit {
+            m.charge(56 + 126)
+            m.call(code.LEVEL_STREAM_MARK_OUT_OF_REACH, 0x0056B6)?
+            let at_a4 = m.cpu.a[4].long()
+            let at_a3 = m.cpu.a[3].long()
+            let at_a4_5 = at_a4.wrapping_add(0x1A)
+            let routine = level_layout_entry.ROUTINE.read(mut m, at_a4_5)
+            m.cpu.a[3].set_long(at_a3.wrapping_add(4))
+            m.cpu.a[4].set_long(at_a4_5)
+            m.charge(56 + 56 + 56)
+            if routine == 0 {
+                m.charge(70)
+                return level_object_stream_set_end(mut m)?
+            }
+            let place_04 = at_a4_5.wrapping_add(4)
+            let word_04 = read_word(mut m, place_04)
+            m.cpu.d[4].set_word(word_04)
+            m.flags_move(word_04)
+            m.charge(56 + 84 + 70)
+            continue
+        }
+        m.charge(70)
+        break
+    }
+    LEVEL_STREAM_START_ENTRY.write(mut m, m.cpu.a[3].word())
+    let value = m.cpu.a[4].long()
+    LEVEL_STREAM_START_RECORD.write(mut m, value)
+    m.flags_move(value)
+    m.charge(84 + 112)
+    while true {
+        m.sync(0x0056D0)?
+        let limit = m.cpu.d[1].word()
+        let word_04 = m.cpu.d[4].word()
+        m.charge(28)
+        if word_04 <= limit {
+            m.flags_cmp(word_04, limit)
+            m.charge(56 + 126)
+            m.call(code.LEVEL_STREAM_MARK_OUT_OF_REACH, 0x0056D8)?
+            let at_a4 = m.cpu.a[4].long()
+            let at_a3 = m.cpu.a[3].long()
+            let at_a4_6 = at_a4.wrapping_add(0x1A)
+            let routine = level_layout_entry.ROUTINE.read(mut m, at_a4_6)
+            m.cpu.a[3].set_long(at_a3.wrapping_add(4))
+            m.cpu.a[4].set_long(at_a4_6)
+            m.charge(56 + 56 + 56)
+            if routine == 0 {
+                m.charge(70)
+                return level_object_stream_set_end(mut m)?
+            }
+            let place_04 = at_a4_6.wrapping_add(4)
+            let word_04 = read_word(mut m, place_04)
+            m.cpu.d[4].set_word(word_04)
+            m.flags_move(word_04)
+            m.charge(56 + 84 + 70)
+            continue
+        }
+        m.charge(70)
+        break
+    }
+    let left_in_d1 = m.cpu.d[1].word()
+    m.cpu.d[3].set_word(left_in_d1.wrapping_add(0x0220))
+    m.flags_add(left_in_d1, 0x0220)
+    m.charge(28 + 56)
+    while true {
+        m.sync(0x0056F0)?
+        let limit = m.cpu.d[3].word()
+        let word_04 = m.cpu.d[4].word()
+        m.flags_cmp(word_04, limit)
+        m.charge(28)
+        if word_04 > limit {
+            m.charge(70)
+            break
+        }
+        m.charge(56 + 126)
+        m.call(code.LEVEL_OBJECT_STREAM_SPAWN_RECORD, 0x0056F8)?
+        let at_a4 = m.cpu.a[4].long()
+        let at_a3 = m.cpu.a[3].long()
+        let at_a4_7 = at_a4.wrapping_add(0x1A)
+        let routine = level_layout_entry.ROUTINE.read(mut m, at_a4_7)
+        m.cpu.a[3].set_long(at_a3.wrapping_add(4))
+        m.cpu.a[4].set_long(at_a4_7)
+        m.charge(56 + 56 + 56)
+        if routine == 0 {
+            m.charge(70)
+            return level_object_stream_set_end(mut m)?
+        }
+        let place_04 = at_a4_7.wrapping_add(4)
+        let word_04 = read_word(mut m, place_04)
+        m.cpu.d[4].set_word(word_04)
+        m.flags_move(word_04)
+        m.charge(56 + 84 + 70)
+    }
+    LEVEL_STREAM_END_RECORD.write(mut m, m.cpu.a[4].long())
+    let value = m.cpu.a[3].word()
+    LEVEL_STREAM_END_ENTRY.write(mut m, value)
+    m.flags_move(value)
+    m.charge(112 + 84 + 70 + 112)
+    m.rts()
+}

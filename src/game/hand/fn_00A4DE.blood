@@ -1,0 +1,50 @@
+namespace game
+
+pub fn scene_5_script_slot_08_wait_for_done_then_limit_x(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00A4DE)?
+
+    let scene_3_moving_state_place = SCENE_3_MOVING_STATE.address + 1
+    let scene_3_moving_state_01 = read_byte(mut m, scene_3_moving_state_place)
+    m.charge(70 + 84)
+    if scene_3_moving_state_01 != 0 {
+        let level_script_step = LEVEL_SCRIPT_STEP.read(mut m)
+        LEVEL_SCRIPT_STEP.write(mut m, level_script_step.wrapping_add(1))
+        let vram_addr_saved = read_word(mut m, VRAM_ADDR_SAVED.address)
+        OBJECT_LIMIT_X_MIN.write(mut m, vram_addr_saved)
+        OBJECT_LIMIT_Y_MIN.write(mut m, 0x20)
+        m.cpu.d[0].set_word(vram_addr_saved)
+        m.flags_add(level_script_step, 1)
+        m.flags_move(0x20u16)
+        m.charge(56 + 112 + 84 + 84 + 112 + 126)
+        m.call(code.LEVEL_SCROLL_STATE_INIT, 0x00A5AE)?
+        OBJECT_LIMIT_X_MAX.write(mut m, 0x0458)
+        write_word(mut m, CAMERA_MIN_X.address, 0x0444)
+        m.flags_move(0x0444u16)
+        m.charge(28 + 112 + 112 + 28)
+    } else {
+        m.flags_move(scene_3_moving_state_01)
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.charge(70 + 56)
+    m.sync(0x00A5F2)?
+    m.refresh_skip(112)
+    let player_object_place = PLAYER_OBJECT + 0x20
+    let player_object_20 = read_long(mut m, player_object_place)
+    let next = short_address(player_object_layout.X.of(PLAYER_OBJECT)).wrapping_add(4)
+    let saved = read_long(mut m, next)
+    m.cpu.d[1].set_long(player_object_20)
+    m.cpu.d[2].set_long(saved)
+    m.charge(112 + 112 + 126)
+    m.call(code.CAMERA_FOLLOW_DEAD_ZONE, 0x00A5FC)?
+    m.charge(126)
+    m.call(code.CAMERA_ADVANCE_KEEP_PREVIOUS, 0x00A600)?
+    m.charge(126)
+    m.call(code.CAMERA_APPLY_SHAKE, 0x00A604)?
+    m.cpu.d[0].set_word(0xC000)
+    m.cpu.a[3].set_long(short_address(PLANE_A_ROW_REQUEST))
+    m.cpu.a[4].set_long(short_address(PLANE_A_COLUMN_REQUEST))
+    m.flags_move(0xC000u16)
+    m.charge(56 + 56 + 56 + 84)
+    m.jump(code.PLANE_SCROLL_UPDATE, 0x00A610)
+}

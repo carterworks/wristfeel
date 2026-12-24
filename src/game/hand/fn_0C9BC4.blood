@@ -1,0 +1,40 @@
+namespace game
+
+pub fn sound_psg_write_volume_if_heard(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9BC4)?
+
+    let at_a5 = m.cpu.a[5].long()
+    let flags = sound_channel.FLAGS.read(mut m, at_a5)
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(84)
+    if flags & 2 != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(56 + 84)
+    if flags & 4 != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 84)
+    if flags & 0x10 == 0 {
+        m.charge(56)
+        return sound_psg_write_volume(mut m)?
+    }
+    let gate_reload = sound_channel.GATE_RELOAD.read(mut m, at_a5)
+    m.charge(70 + 84)
+    if gate_reload == 0 {
+        m.charge(70)
+        return sound_psg_write_volume(mut m)?
+    }
+    let gate = sound_channel.GATE.read(mut m, at_a5)
+    m.charge(56 + 84)
+    if gate == 0 {
+        m.flags_move(gate)
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    sound_psg_write_volume(mut m)?
+}

@@ -1,0 +1,94 @@
+namespace game
+
+pub fn routine_4b8_spawn_twelve(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x039524)?
+
+    m.cpu.d[5].set_long(0x0B)
+    m.cpu.a[3].set_long(short_address(LAUNCHER_RECORDS))
+    m.flags_move(0x0Bu32)
+    m.charge(56 + 28)
+    while true {
+        m.sync(0x03952A)?
+        let object = m.cpu.a[0].long()
+        m.refresh_skip(56)
+        m.push(m.cpu.d[5].long())
+        let at_a3 = m.cpu.a[3].long()
+        let first_byte = read_byte(mut m, at_a3)
+        m.flags_cmp(first_byte, 1)
+        m.charge(56 + 56 + 84)
+        if first_byte == 1 {
+            let place_01 = at_a3.wrapping_add(1)
+            let byte_01 = read_byte(mut m, place_01)
+            let record_index = launcher_object.RECORD_INDEX.read(mut m, object)
+            m.flags_cmp(byte_01, record_index)
+            m.cpu.d[0].set_byte(byte_01)
+            m.charge(56 + 84 + 84)
+            if byte_01 == record_index {
+                m.charge(70)
+                m.sync(0x039562)?
+                m.refresh_skip(56)
+                let at_a7 = m.cpu.a[7].long()
+                let saved = read_long(mut m, at_a7)
+                let remaining = saved.to_u16().wrapping_sub(1)
+                m.cpu.d[5].set_long(saved)
+                m.cpu.d[5].set_word(remaining)
+                m.cpu.a[3].set_long(at_a3.wrapping_add(4))
+                m.cpu.a[7].set_long(at_a7.wrapping_add(4))
+                m.charge(56 + 84 + 84)
+                if remaining == 0xFFFF {
+                    m.charge(98 + 112)
+                    return m.rts()
+                }
+                m.charge(70)
+                continue
+            }
+            let place_02 = at_a3.wrapping_add(2)
+            let word_02 = read_word(mut m, place_02)
+            m.cpu.a[2].set_long(sign_extended(word_02))
+            m.charge(56 + 84 + 140)
+            m.call(code.OBJECT_SIZE_BOXES_OVERLAP, 0x039548)?
+            let left_in_d5 = m.cpu.d[5].byte()
+            m.flags_move(left_in_d5)
+            m.charge(28)
+            if left_in_d5 != 0 {
+                m.charge(56)
+                break
+            }
+            m.charge(70)
+        } else {
+            m.charge(70)
+        }
+        m.sync(0x039562)?
+        m.refresh_skip(56)
+        let at_a7 = m.cpu.a[7].long()
+        let saved = read_long(mut m, at_a7)
+        let at_a3 = m.cpu.a[3].long()
+        let remaining = saved.to_u16().wrapping_sub(1)
+        m.cpu.d[5].set_long(saved)
+        m.cpu.d[5].set_word(remaining)
+        m.cpu.a[3].set_long(at_a3.wrapping_add(4))
+        m.cpu.a[7].set_long(at_a7.wrapping_add(4))
+        m.charge(56 + 84 + 84)
+        if remaining == 0xFFFF {
+            m.charge(98 + 112)
+            return m.rts()
+        }
+        m.charge(70)
+    }
+    let at_a3 = m.cpu.a[3].long()
+    write_byte(mut m, at_a3, 2)
+    level_object.STATE.write(mut m, m.cpu.a[0].long(), 0x1C)
+    m.flags_move(0x1Cu8)
+    m.charge(84 + 112)
+    m.sync(0x039556)?
+    m.refresh_skip(56)
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_long(mut m, at_a7)
+    let at_a7_2 = at_a7.wrapping_add(4)
+    write_long(mut m, at_a7_2, 0x5324)
+    m.cpu.d[5].set_long(saved)
+    m.cpu.a[7].set_long(at_a7_2)
+    m.flags_move(0x5324u32)
+    m.charge(56 + 84 + 140 + 112)
+    m.rts()
+}

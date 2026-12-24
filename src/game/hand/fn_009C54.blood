@@ -1,0 +1,45 @@
+namespace game
+
+pub fn level_object_spawn_scripts_slot_28_place_scene_hud(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x009C54)?
+
+    m.charge(126)
+    m.call(code.PLANE_B_TILE_INDICES_DECOMPRESS, 0x009C58)?
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS).wrapping_add(2))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x009C62)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0674)
+    TILE_ANIM_FRAME_DELAY.write(mut m, 0)
+    TILE_ANIM_STEP_Y_DELTA.write(mut m, 0)
+    HUD_TILE_COLUMN.write(mut m, 2)
+    HUD_TILE_ROW.write(mut m, 0x1000)
+    HUD_SCRIPT_VALUE.write(mut m, 8)
+    m.cpu.a[1].set_long(short_address(HUD_TILE_COORD.address))
+    m.flags_move(8u16)
+    m.charge(84 + 140 + 140 + 56 + 112 + 112 + 112)
+    m.sync(0x009C8C)?
+    VDP_CONTROL.write_long(mut m, 0x4200_0000)
+    m.cpu.d[0].set_word(0xCCCC)
+    m.cpu.d[7].set_word(0xFF)
+    m.cpu.a[5].set_long(VDP_DATA.address)
+    m.flags_move(0xFFu16)
+    m.charge(196 + 84 + 56 + 56)
+    while true {
+        m.sync(0x009CA4)?
+        let value = m.cpu.d[0].word()
+        let at_a5 = m.cpu.a[5].long()
+        write_port_word(mut m, at_a5, value)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(value)
+        m.cpu.d[7].set_word(remaining)
+        m.charge(56)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

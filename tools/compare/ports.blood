@@ -1,0 +1,91 @@
+/// The console's hardware as one function sees it: what it reads there is random, and each access takes a moment. Both
+/// sides must read and write the same ports in the same order, at the same time and with the same RAM.
+namespace compare
+
+priv const FIRST_PORT: u32 = 0xA0_0000
+priv const LAST_PORT: u32 = 0xDF_FFFF
+/// What a run reads from ports has the end of the memory of what calls leave: this many words, then the same again.
+pub const PORT_RESULTS: u32 = 0x800
+priv const RESULTS_AT: u32 = 0x1_0000 | RAM_SIZE.to_u32() - 2 * PORT_RESULTS
+/// Drawn at once, because RAM is made in lines of so many words.
+priv const DRAWN: u32 = 32
+/// What the sound board takes for an access.
+pub const CLOCKS_FOR_ACCESS: i64 = 7
+
+@inline
+pub fn is_port(address: u32) -> bool { address & 0xFF_FFFF >= FIRST_PORT && address & 0xFF_FFFF <= LAST_PORT }
+
+/// Whether the original is at one of these instructions.
+@inline
+pub fn Machine.is_at(m: Machine, places: Places) -> bool { m.side == ORIGINAL && m.at != NOWHERE && places.has(m.at) }
+
+/// The word that the next access to a port gets, and whether the port is slow this time.
+priv fn Machine.next_port_result(mut m: Machine) -> u32 {
+    let offset = RESULTS_AT + 2 * (m.runs[m.side].port_uses % PORT_RESULTS)
+    m.runs[m.side].port_uses = m.runs[m.side].port_uses.wrapping_add(1)
+    if !m.start.ram.has(offset) {
+        let random = Random.new(m.seed, m.token, 0x9027_0000 | offset.to_u64())
+        let line = offset & ~(2 * DRAWN - 1)
+        for index in 0u32..DRAWN {
+            let choice = random.next()
+            let value = random.word()
+            if choice & 3 == 0 { value = random.one_of(m.tables.pool[0..m.tables.pool_count]) }
+            if choice & 0xF == 1 { value = 0xFFFF }
+            m.start.ram.put(line + 2 * index, value, 2)
+        }
+    }
+    offset
+}
+
+/// One access of a byte or a word: `written` is none for a read. A port is always at an address of its own size.
+priv fn Machine.use_port(
+    mut m: Machine, mut cpu: Cpu, address: u32, size: u8, written: Option<u32>,
+) -> u32 fails { Stop } {
+    let offset = m.next_port_result()
+    let value = written ?? m.start.ram.get(offset, size)
+    if written.is_none() && m.side == ORIGINAL {
+        m.trace.read(behind_ram(offset), size, m.at)
+        m.log_value(value)
+    }
+    let is_slow = mix(m.seed ^ m.token ^ offset.to_u64()) & 1 != 0
+    let access = Cpu { cycles: cpu.cycles }
+    if is_slow { cpu.cycles += CLOCKS_FOR_ACCESS }
+    access.d[0] = value
+    access.d[1] = size.to_u32()
+    access.d[2] = if written.is_some() { 1 } else { 0 }
+    m.keep_record(address & 0xFF_FFFF, IS_PORT, access)?
+    value
+}
+
+/// An access of any size at a place that may be a port. The hardware gets a long as two words.
+pub fn Machine.reach(
+    mut m: Machine, mut cpu: Cpu, address: u32, size: u8, written: Option<u32>,
+) -> u32 fails { Stop } {
+    if size > 1 && address & 1 != 0 { fail m.fault(.Odd, address) }
+    if size < 4 { return m.use_port(mut cpu, address, size, written)? }
+    let high = m.use_port(mut cpu, address, 2, if written is .Some(value) { .Some(value >> 16) } else { .None })?
+    let low = if written is .Some(value) { Option<u32>.Some(value & 0xFFFF) } else { Option<u32>.None }
+    high << 16 | m.use_port(mut cpu, address.wrapping_add(2), 2, low)?
+}
+
+/// Changes the status register as the 68000 does, except that the program stays in supervisor mode and is not traced:
+/// the game never does either, but a status from RAM is random here.
+pub fn Machine.set_status(mut m: Machine, mut cpu: Cpu, status: u32) fails { Stop } {
+    let given = Cpu { cycles: cpu.time() }
+    given.d[0] = status
+    m.keep_record(cpu.insn_pc & 0xFF_FFFF, IS_STATUS, given)?
+    cpu.s = 1
+    cpu.imask = (status >> 8 & 7).to_u8()
+    cpu.set_ccr(status)
+}
+
+/// The interrupt that a lower mask lets in at once, before the instruction at `pc`.
+pub fn Machine.let_in(mut m: Machine, mut cpu: Cpu, pc: u32) fails { Stop } {
+    // How long it takes to get in depends on when the instruction began, not on what it took.
+    let before = Cpu { insn_pc: 0, s: 1, ..cpu }
+    m.keep_record(pc & 0xFF_FFFF, IS_INTERRUPT, before)?
+    cpu.cycles = cpu.time()
+    cpu.pending = 0
+    cpu.irq = 0
+    if m.interrupts.is_on { m.interrupt(cpu.a[7]) }
+}

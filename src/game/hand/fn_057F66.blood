@@ -1,0 +1,62 @@
+namespace game
+
+pub fn level_object_slot_24_state_0c_move_then_wait(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x057F66)?
+
+    m.charge(70 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0580BC)?
+    let object = m.cpu.a[0].long()
+    let timer = level_scene_object.TIMER.read(mut m, object)
+    let new_timer = timer.wrapping_sub(1)
+    level_scene_object.TIMER.write(mut m, object, new_timer)
+    m.charge(112)
+    if new_timer.to_i16() >= 0 {
+        m.flags_sub(timer, 1)
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    level_scene_object.TIMER.write(mut m, object, 2)
+    let steps_left = level_scene_object.STEPS_LEFT.read(mut m, object)
+    let new_steps_left = steps_left.wrapping_sub(1)
+    m.cpu.d[1].set_word(new_steps_left)
+    m.charge(70 + 112 + 84 + 28 + 56)
+    if new_steps_left.to_u8().to_i8() > 0x0C {
+        level_scene_object.STEPS_LEFT.write(mut m, object, new_steps_left)
+        m.cpu.d[0].set_long(0x0Fu16.wrapping_sub(new_steps_left).to_u32())
+        m.cpu.d[7].set_long(0x2F)
+        m.cpu.a[1].set_long(short_address(PALETTE_BUFFER))
+        m.cpu.a[3].set_long(short_address(PALETTE_SAVED_COPY))
+        m.cpu.a[4].set_long(short_address(PALETTE_BUFFER))
+        m.flags_sub(0x0Fu16, new_steps_left)
+        m.flags_move(0x2Fu32)
+        m.charge(56 + 84 + 56 + 56 + 56 + 28 + 28 + 28 + 84)
+        return m.jump(code.PALETTE_BLEND_COLORS, 0x0580EC)
+    }
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.flags_add(state, 4)
+    m.charge(70 + 112 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x058100)?
+    let object = m.cpu.a[0].long()
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x64)
+    let place_42 = at_a6.wrapping_add(0x42)
+    write_long(mut m, place_42, 0x058138)
+    m.flags_move(0x058138u32)
+    m.charge(84 + 168)
+    m.sync(0x05810C)?
+    write_long(mut m, level_scene_object.STEPS_LEFT.of(at_a6), SCENE_TILE_BUFFER.address)
+    let place_12 = at_a6.wrapping_add(0x12)
+    write_byte(mut m, place_12, 0)
+    let place_13 = at_a6.wrapping_add(0x13)
+    write_byte(mut m, place_13, 0)
+    let place_40 = at_a6.wrapping_add(0x40)
+    write_word(mut m, place_40, 0)
+    object_slot.SPRITE_RECORD.write(mut m, object, at_a6.to_u16())
+    level_object.Y.write(mut m, object, 0)
+    level_scene_object.TIMER.write(mut m, object, 0x04B0)
+    m.flags_move(0x04B0u16)
+    m.charge(168 + 112 + 112 + 112 + 84 + 112 + 112 + 112)
+    m.rts()
+}

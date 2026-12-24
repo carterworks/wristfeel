@@ -1,0 +1,43 @@
+namespace game
+
+priv const LISTED_BY_LEVEL_DATA_INDEX_05518E: u32 = 0x054FBC
+priv const LISTED_BY_LEVEL_DATA_INDEX_2_05518E: u32 = 0x066E90
+
+pub fn level_graphics_kind_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05518E)?
+
+    let level_data_index = read_byte(mut m, LEVEL_DATA_INDEX.address)
+    let scaled_level_data_index = level_data_index.to_u16() << 1
+    let at_a2 = LISTED_BY_LEVEL_DATA_INDEX_05518E
+    let entry = at_a2.wrapping_add(sign_extended(scaled_level_data_index))
+    let listed = read_word(mut m, entry)
+    m.cpu.d[4].set_word(listed.wrapping_add(0x0120) << 5)
+    let new_listed = m.cpu.d[4].long() & 0xFFFF
+    let scaled_listed = new_listed << 2
+    let wide_listed = scaled_listed.to_u16()
+    let shifted_listed = wide_listed >> 2
+    m.cpu.d[4].set_long(scaled_listed)
+    m.cpu.d[4].set_word(shifted_listed | 0x4000)
+    let listed_3 = m.cpu.d[4].long()
+    let swapped = listed_3 << 16 | listed_3 >> 16
+    m.cpu.d[0].set_long(level_data_index.to_u32())
+    m.cpu.d[2].set_long(scaled_level_data_index.to_u32())
+    m.cpu.d[3].set_word(listed)
+    m.cpu.d[4].set_long(swapped)
+    m.cpu.a[2].set_long(at_a2)
+    m.cpu.x.set(wide_listed >> 1 & 1 != 0)
+    m.flags_move(swapped)
+    m.charge(28 + 28 + 84 + 84 + 84 + 28 + 98 + 56 + 28 + 42 + 70 + 112 + 56 + 28 + 42 + 28 + 56 + 28)
+    m.sync(0x0551BE)?
+    VDP_CONTROL.write_long(mut m, swapped)
+    let scaled_level_data_index = level_data_index.to_u16() << 1
+    let scaled_level_data_index_3 = scaled_level_data_index << 1
+    let at_a0 = LISTED_BY_LEVEL_DATA_INDEX_2_05518E
+    let entry = at_a0.wrapping_add(sign_extended(scaled_level_data_index_3))
+    let listed = read_long(mut m, entry)
+    m.cpu.d[0].set_long(scaled_level_data_index_3.to_u32())
+    m.cpu.a[0].set_long(listed)
+    m.flags_add(scaled_level_data_index, scaled_level_data_index)
+    m.charge(140 + 84 + 28 + 28 + 126 + 98)
+    m.jump(code.LEVEL_GRAPHICS_OFFSET_SPANS_SLOT_0.wrapping_add(sign_extended(scaled_level_data_index_3)), 0x0551D2)
+}

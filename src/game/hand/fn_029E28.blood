@@ -1,0 +1,82 @@
+namespace game
+
+pub fn routine_4a4_state_04_wait_then_spawn_item(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x029E28)?
+
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, m.cpu.a[0].long())
+    m.flags_cmp(blink_mask, 0x01D8)
+    m.charge(70 + 112)
+    if blink_mask.to_i16() >= 0x01D8 {
+        m.cpu.a[1].set_long(short_address(object_list_heads_layout.OBJECT_LIST.of(OBJECT_LIST_HEADS)))
+        m.charge(56 + 56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x029E88)?
+        if !m.cpu.z.is_set() {
+            let at_a6 = m.cpu.a[6].long()
+            write_word(mut m, at_a6, 0x013C)
+            let level_upload_records_place = LEVEL_UPLOAD_RECORDS + 0x14
+            write_word(mut m, level_upload_records_place, 0)
+            let level_upload_records_place = LEVEL_UPLOAD_RECORDS + 0x16
+            write_word(mut m, level_upload_records_place, 0)
+            let place_1A = at_a6.wrapping_add(0x1A)
+            write_word(mut m, place_1A, 0)
+            SLOW_MOTION_TIMER.write(mut m, 0)
+            m.flags_move(0u16)
+            m.charge(56 + 84 + 112 + 112 + 112 + 140 + 84)
+            return m.jump(code.OBJECT_FREE, 0x029EA8)
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.charge(112)
+    if blink_mask.to_i16() >= 0x0180 {
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags ^ 2)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    let y = player_object_layout.Y.read(mut m, PLAYER_OBJECT)
+    level_object.Y.write(mut m, object, y)
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    level_object.X.write(mut m, object, x)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.flags_move(x)
+    m.charge(56 + 140 + 140)
+    m.sync(0x029ECC)?
+    let y = level_object.Y.read(mut m, object)
+    let gameplay_shared_value = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
+    m.cpu.d[0].set_word(y)
+    m.charge(84 + 84)
+    if y.to_i16() <= gameplay_shared_value.to_i16() {
+        let state = player_object_layout.STATE.read(mut m, PLAYER_OBJECT)
+        m.cpu.d[0].set_byte(state)
+        let new_state = m.cpu.d[0].word() & 0x7F
+        m.cpu.d[0].set_word(new_state)
+        m.charge(56 + 84 + 56 + 56)
+        if new_state.to_u8() == 0x0B {
+            SLOW_MOTION_TIMER.write(mut m, 0)
+            level_object.STATE.write(mut m, object, 8)
+            m.flags_move(8u8)
+            m.charge(70 + 140 + 112 + 84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x029EF8)
+        }
+        let low_byte_of_state = new_state.to_u8()
+        m.flags_cmp(low_byte_of_state, 0x1C)
+        m.charge(56 + 56)
+        if low_byte_of_state != 0x1C {
+            m.charge(70 + 84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x029EF8)
+        }
+        m.charge(56)
+    } else {
+        m.charge(70)
+    }
+    SLOW_MOTION_TIMER.write(mut m, 0)
+    level_object.STATE.write(mut m, object, 8)
+    m.flags_move(8u8)
+    m.charge(140 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x029EF8)
+}

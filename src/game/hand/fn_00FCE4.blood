@@ -1,0 +1,26 @@
+namespace game
+
+pub fn text_spawn_routine_65c_at_42e8(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00FCE4)?
+
+    m.cpu.d[5].set_word(0x42E8)
+    m.cpu.d[6].set_long(1)
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.flags_move(1u32)
+    m.charge(56 + 56 + 28 + 140)
+    m.call(code.TEXT_OBJECT_SPAWN, 0x00FCF4)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x065C)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 | 8)
+    let place_18 = at_a6.wrapping_add(0x18)
+    write_word(mut m, place_18, 0)
+    let place_3A = at_a6.wrapping_add(0x3A)
+    write_word(mut m, place_3A, 0xE676)
+    let place_42 = at_a6.wrapping_add(0x42)
+    write_word(mut m, place_42, 0)
+    m.flags_move(0u16)
+    m.charge(84 + 140 + 112 + 112 + 112 + 112)
+    m.rts()
+}

@@ -1,0 +1,124 @@
+namespace game
+
+priv const SCRIPT_01E460: u32 = 0x1F9C3C
+priv const ANIMATIONS_01E460: u32 = 0x01E7D0
+
+pub fn routine_ac_watch_player_for_stars(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01E460)?
+
+    let player = m.cpu.a[0].long()
+    let at_a1 = short_address(PLAYER_OBJECT)
+    let place_58 = at_a1.wrapping_add(0x58)
+    let byte_58 = read_byte(mut m, place_58)
+    m.flags_move(byte_58)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(56 + 84)
+    if byte_58 == 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let place_58 = at_a1.wrapping_add(0x58)
+    let byte_58 = read_byte(mut m, place_58)
+    m.cpu.z.set(byte_58 & 2 == 0)
+    m.charge(70 + 112)
+    if byte_58 & 2 != 0 {
+        m.charge(70)
+        return player_spawn_routine_b0(mut m)?
+    }
+    m.charge(84)
+    m.sync(0x01E476)?
+    let place_58 = short_address(PLAYER_OBJECT).wrapping_add(0x58)
+    let byte_58 = read_byte(mut m, place_58)
+    m.charge(112)
+    if byte_58 & 4 != 0 {
+        let frame_counter = FRAME_COUNTER.read(mut m)
+        let new_frame_counter = frame_counter & 3
+        m.flags_move(new_frame_counter)
+        m.cpu.d[0].set_word(new_frame_counter)
+        m.charge(70 + 84 + 56)
+        if new_frame_counter == 0 {
+            m.charge(56)
+            return player_spawn_routine_b0(mut m)?
+        }
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let state = player_object_layout.STATE.read(mut m, player)
+    player_object_layout.STATE.write(mut m, player, state | 0x80)
+    m.charge(84 + 140)
+    if state & 0x80 == 0 {
+        object_slot.SCRIPT.write(mut m, player, SCRIPT_01E460)
+        let flags = object_slot.FLAGS.read(mut m, player)
+        object_slot.FLAGS.write(mut m, player, flags & 0xFD)
+        let tile_base = object_slot.TILE_BASE.read(mut m, player)
+        object_slot.TILE_BASE.write(mut m, player, tile_base.wrapping_add(0x4000))
+        object_slot.LAYER.write(mut m, player, 2)
+        m.cpu.d[0].set_word(0x4000)
+        m.flags_add(tile_base, 0x4000)
+        m.flags_move(2u8)
+        m.charge(56 + 168 + 140 + 56 + 112 + 112)
+    } else {
+        m.cpu.z.set(state & 0x80 == 0)
+        m.charge(70)
+    }
+    m.sync(0x01E4A4)?
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    player_object_layout.X.write(mut m, player, x)
+    let y = player_object_layout.Y.read(mut m, PLAYER_OBJECT)
+    player_object_layout.Y.write(mut m, player, y)
+    let y = player_object_layout.Y.read(mut m, player)
+    player_object_layout.Y.write(mut m, player, y.wrapping_sub(0x10))
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, PLAYER_OBJECT)
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, PLAYER_OBJECT)
+    let new_velocity_x = velocity_x | velocity_y
+    m.flags_sub(y, 0x10)
+    m.flags_move(new_velocity_x)
+    m.cpu.d[0].set_word(new_velocity_x)
+    m.charge(140 + 140 + 140 + 84 + 84)
+    if new_velocity_x != 0 {
+        let frame_counter = FRAME_COUNTER.read(mut m)
+        let new_frame_counter = frame_counter & 7
+        m.flags_move(new_frame_counter)
+        m.cpu.d[0].set_word(new_frame_counter)
+        m.charge(56 + 84 + 56)
+        if new_frame_counter != 0 {
+            m.cpu.a[1].set_long(ANIMATIONS_01E460)
+            m.charge(70 + 84 + 140)
+            m.call(code.OBJECT_ANIM_UPDATE, 0x01E4FE)?
+            m.charge(84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x01E4FE)
+        }
+        m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+        m.charge(56 + 56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x01E4D4)?
+        let player = m.cpu.a[0].long()
+        if m.cpu.z.is_set() {
+            m.cpu.a[1].set_long(ANIMATIONS_01E460)
+            m.charge(70 + 84 + 140)
+            m.call(code.OBJECT_ANIM_UPDATE, 0x01E4FE)?
+            m.charge(84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x01E4FE)
+        }
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, 0xB0)
+        let place_02 = at_a6.wrapping_add(2)
+        let byte_02 = read_byte(mut m, place_02)
+        write_byte(mut m, place_02, byte_02 | 2)
+        let place_16 = at_a6.wrapping_add(0x16)
+        write_byte(mut m, place_16, 0)
+        let place_06 = at_a6.wrapping_add(6)
+        write_word(mut m, place_06, 2)
+        let tile_base = object_slot.TILE_BASE.read(mut m, player)
+        let place_0E = at_a6.wrapping_add(0x0E)
+        write_word(mut m, place_0E, tile_base)
+        m.flags_move(tile_base)
+        m.charge(56 + 84 + 140 + 112 + 112 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_01E460)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x01E4FE)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x01E4FE)
+}

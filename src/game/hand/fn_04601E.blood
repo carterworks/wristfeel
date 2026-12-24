@@ -1,0 +1,32 @@
+namespace game
+
+priv const LISTED_BY_OBJECT_03F0_PART_COMMAND: u32 = 0x04604E
+
+pub fn scene_3_spawn_listed_object(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04601E)?
+
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x046028)?
+    if m.cpu.z.is_set() {
+        m.cpu.d[0].set_word(1)
+        m.flags_move(1u16)
+        m.charge(70 + 56 + 112)
+        return m.rts()
+    }
+    let object_03f0_part_command = OBJECT_03F0_PART_COMMAND.read(mut m)
+    let new_object_03f0_part_command = object_03f0_part_command.to_u16().wrapping_sub(1)
+    let scaled_object_03f0_part_command = new_object_03f0_part_command << 1
+    let entry = LISTED_BY_OBJECT_03F0_PART_COMMAND.wrapping_add(sign_extended(scaled_object_03f0_part_command))
+    let listed = read_word(mut m, entry)
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, listed)
+    let place_36 = at_a6.wrapping_add(0x36)
+    write_word(mut m, place_36, 0x0101)
+    m.cpu.d[0].set_long(0)
+    m.cpu.a[1].set_long(short_address(SCENE_3_SPAWNED_FLAGS.address))
+    m.flags_add(new_object_03f0_part_command, new_object_03f0_part_command)
+    m.flags_move(0u16)
+    m.charge(56 + 28 + 84 + 28 + 28 + 126 + 112 + 56 + 56 + 112)
+    m.rts()
+}

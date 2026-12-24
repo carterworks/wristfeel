@@ -5,11 +5,13 @@ pub fn hint_palette_split_cancel(mut m: Machine) -> Exit needs { Game } fails { 
     HINT_PALETTE_PENDING.write(mut m, 0)
     write_word(mut m, OBJECT_Y_FIXED.address, passed_d1)
     let new_passed_d1 = passed_d1.wrapping_add(0x8A00)
-    let at_a6 = m.cpu.a[6].long()
-    write_word(mut m, at_a6, new_passed_d1)
     m.cpu.d[0].set_word(new_passed_d1)
     m.flags_add(passed_d1, 0x8A00)
+    m.charge(28 + 112 + 84 + 56)
+    m.sync(0x00D5B6)?
+    let at_a6 = m.cpu.a[6].long()
+    write_port_word(mut m, at_a6, new_passed_d1)
     m.flags_move(new_passed_d1)
-    m.charge(28 + 112 + 84 + 56 + 56 + 70)
+    m.charge(56 + 70)
     m.jump(code.LEVEL_VINT_HANDLER, 0x00D5B8)
 }

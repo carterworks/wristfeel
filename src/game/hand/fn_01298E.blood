@@ -1,0 +1,49 @@
+namespace game
+
+pub fn scene_12_spawn_routine_134_now_and_then(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01298E)?
+
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 3
+    m.flags_move(new_frame_counter)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(84 + 56)
+    if new_frame_counter != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x0129A2)?
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0134)
+    m.flags_move(0x0134u16)
+    m.charge(56 + 84 + 140)
+    m.call(code.RANDOM_NEXT_A, 0x0129AE)?
+    let left_in_d0 = m.cpu.d[0].long()
+    let swapped = left_in_d0 << 16 | left_in_d0 >> 16
+    let new_left_in_d0 = m.cpu.d[0].word() & 0xFF
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let new_left_in_d0_2 = new_left_in_d0.wrapping_add(camera_x)
+    let new_left_in_d0 = new_left_in_d0_2.wrapping_add(0x20)
+    let at_a6 = m.cpu.a[6].long()
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, new_left_in_d0)
+    let new_swapped = swapped.to_u16() & 0x3F
+    m.cpu.d[1].set_long(swapped)
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    let new_swapped_2 = new_swapped.wrapping_add(camera_y)
+    let new_swapped = new_swapped_2.wrapping_add(0x80)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, new_swapped)
+    m.cpu.d[0].set_word(new_left_in_d0)
+    m.cpu.d[1].set_word(new_swapped)
+    m.flags_add(new_swapped_2, 0x80)
+    m.flags_move(new_swapped)
+    m.charge(28 + 28 + 56 + 84 + 56 + 84 + 56 + 84 + 56 + 84 + 112)
+    m.rts()
+}

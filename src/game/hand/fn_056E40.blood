@@ -1,0 +1,20 @@
+namespace game
+
+pub fn level_scene_frame_slot_1a_load_font_and_spawn_slot_37(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x056E40)?
+
+    m.cpu.d[1].set_word(0x03F0)
+    m.cpu.d[2].set_word(0xFFFF)
+    m.cpu.d[3].set_word(0x041B)
+    m.flags_move(0x041Bu16)
+    m.charge(56 + 56 + 56 + 140)
+    m.call(code.FONT_LOAD, 0x056E52)?
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS).wrapping_add(2))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x056E5C)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x94)
+    m.flags_move(0x94u16)
+    m.charge(84 + 112)
+    m.rts()
+}

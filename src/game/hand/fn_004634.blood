@@ -1,0 +1,39 @@
+namespace game
+
+pub fn vdp_fill_plane(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004634)?
+
+    let passed_d0 = m.cpu.d[0].word()
+    PLANE_FILL_WIDTH.write(mut m, m.cpu.d[0].word())
+    m.cpu.d[3].set_word(passed_d0 << 5)
+    m.cpu.d[4].set_byte(0)
+    m.cpu.a[6].set_long(VDP_CONTROL.address)
+    m.cpu.x.set(passed_d0 >> 11 & 1 != 0)
+    m.flags_move(0u8)
+    m.charge(84 + 28 + 84 + 42 + 70 + 28)
+    while true {
+        m.sync(0x004644)?
+        let passed_d0 = m.cpu.d[3].word()
+        let value = m.cpu.d[4].word()
+        let passed_d0_4 = m.cpu.d[3].word()
+        m.cpu.d[0].set_long(0x20)
+        m.cpu.d[1].set_word(value)
+        m.cpu.d[2].set_word(passed_d0)
+        m.cpu.d[3].set_word(passed_d0_4.wrapping_add(0x20))
+        m.flags_add(passed_d0_4, 0x20)
+        m.charge(28 + 28 + 28 + 28 + 126)
+        m.call(code.VDP_FILL_RECT, 0x004650)?
+        let left_in_d4 = m.cpu.d[4].byte()
+        let new_left_in_d4 = left_in_d4.wrapping_add(0x11)
+        m.flags_add(left_in_d4, 0x11)
+        m.cpu.d[4].set_byte(new_left_in_d4)
+        m.charge(56)
+        if new_left_in_d4 < left_in_d4 {
+            m.charge(56)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

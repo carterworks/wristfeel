@@ -1,0 +1,160 @@
+namespace game
+
+priv const LISTED_056C2C: u32 = 0x056D4A
+
+pub fn clear_level_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x056C2C)?
+
+    m.cpu.d[0].set_long(0)
+    m.cpu.d[7].set_word(0x15)
+    m.cpu.a[1].set_long(short_address(OBJECT_03F0_OBJECT.address))
+    m.flags_move(0x15u16)
+    m.charge(56 + 28 + 56)
+    while true {
+        m.sync(0x056C36)?
+        let value = m.cpu.d[0].long()
+        let at_a1 = m.cpu.a[1].long()
+        write_long(mut m, at_a1, value)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(value)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(4))
+        m.charge(84)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    m.cpu.d[1].set_word(0x03F0)
+    m.cpu.d[2].set_word(0x0780)
+    m.cpu.d[3].set_word(0x041B)
+    m.flags_move(0x041Bu16)
+    m.charge(56 + 56 + 56 + 140)
+    m.call(code.FONT_LOAD, 0x056C4E)?
+    m.cpu.d[0].set_byte(0xC3)
+    m.flags_move(0xC3u8)
+    m.charge(56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x056C58)?
+    LEVEL_DATA_INDEX.write(mut m, 0x0B00)
+    m.flags_move(0x0B00u16)
+    m.charge(112 + 140)
+    m.call(code.LEVEL_GRAPHICS_LOAD_TILES, 0x056C64)?
+    m.charge(140)
+    m.call(code.LEVEL_GRAPHICS_INIT, 0x056C6A)?
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS).wrapping_add(2))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x056C74)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x6C)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, 0x10)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, 0xE0)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x06C3)
+    ROUTINE_514_BASE_Y.write(mut m, 0)
+    SCENE_ACT.write(mut m, 0)
+    write_word(mut m, SCENE_3_DONE_FLAG.address, 2)
+    HUD_TEXT_SCENE_STATE_B.write(mut m, 0)
+    m.flags_move(0u8)
+    m.charge(84 + 112 + 112 + 112 + 112 + 112 + 112 + 112)
+    m.sync(0x056CA2)?
+    let routine_ec_target_objects_place = ROUTINE_EC_TARGET_OBJECTS + 0x0F
+    write_byte(mut m, routine_ec_target_objects_place, 0)
+    SPRITE_LIST2_PHASE.write(mut m, 0)
+    SPRITE_LIST3_PHASE.write(mut m, 0)
+    HUD_TEXT_SCENE_STATE_A.write(mut m, 0)
+    SPRITE_LIST1_PHASE_TIMER.write(mut m, 0)
+    SPRITE_LIST2_PHASE_TIMER.write(mut m, 0)
+    KILL_LINE_PALETTE_CHOICE.write(mut m, 0)
+    m.flags_move(0u8)
+    m.charge(112 + 112 + 112 + 112 + 112 + 112 + 112 + 140)
+    m.call(code.SCENE_11_TILES_UPLOAD_NEXT_FRAME, 0x056CD2)?
+    m.charge(140)
+    m.call(code.SCENE_11_TILES_ANIMATE, 0x056CD8)?
+    m.charge(140)
+    m.call(code.BUILD_SPRITE_LIST_A, 0x056CDE)?
+    m.charge(140)
+    m.call(code.BUILD_SPRITE_LIST_B, 0x056CE4)?
+    m.charge(140)
+    m.call(code.PLANE_B_TILE_INDICES_DECOMPRESS, 0x056CEA)?
+    m.cpu.d[7].set_word(0x03FF)
+    m.cpu.a[1].set_long(LEVEL_BLOCK_TILES)
+    m.flags_move(0x03FFu16)
+    m.charge(84 + 56)
+    while true {
+        m.sync(0x056CF4)?
+        let at_a1 = m.cpu.a[1].long()
+        let first_long = read_long(mut m, at_a1)
+        let new_first_long = first_long & 0x7FFF_7FFF
+        let new_first_long_2 = new_first_long | 0
+        write_long(mut m, at_a1, new_first_long_2)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(new_first_long_2)
+        m.cpu.d[0].set_long(new_first_long_2)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(4))
+        m.charge(84 + 112 + 112 + 84)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    m.cpu.d[7].set_word(0x027F)
+    m.cpu.a[1].set_long(PLANE_B_TILE_INDEX_DATA)
+    m.flags_move(0x027Fu16)
+    m.charge(84 + 56)
+    while true {
+        m.sync(0x056D12)?
+        let at_a1 = m.cpu.a[1].long()
+        let first_long = read_long(mut m, at_a1)
+        let new_first_long = first_long & 0x7FFF_7FFF
+        let new_first_long_4 = new_first_long | 0
+        write_long(mut m, at_a1, new_first_long_4)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(new_first_long_4)
+        m.cpu.d[0].set_long(new_first_long_4)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(4))
+        m.charge(84 + 112 + 112 + 84)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    m.sync(0x056D26)?
+    VDP_CONTROL.write_word(mut m, 0x8C89)
+    m.cpu.d[7].set_word(0x0F)
+    m.cpu.a[1].set_long(short_address(OBJECT_03F0_PASS_COUNT.address))
+    m.cpu.a[2].set_long(LISTED_056C2C)
+    m.flags_move(0x0Fu16)
+    m.charge(140 + 56 + 84 + 56)
+    while true {
+        m.sync(0x056D3C)?
+        let at_a2 = m.cpu.a[2].long()
+        let item = read_word(mut m, at_a2)
+        let at_a1 = m.cpu.a[1].long()
+        write_word(mut m, at_a1, item)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(item)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(2))
+        m.cpu.a[2].set_long(at_a2.wrapping_add(2))
+        m.charge(84)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    LEVEL_SPAWN_STATE.write(mut m, 0x1F)
+    m.flags_move(0x1Fu8)
+    m.charge(112 + 112)
+    m.rts()
+}

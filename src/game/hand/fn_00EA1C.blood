@@ -1,0 +1,58 @@
+namespace game
+
+pub fn scene_advance_mode(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00EA1C)?
+
+    let scene_id = SCENE_ID.read(mut m)
+    SCENE_LOADED_ID.write(mut m, scene_id)
+    GAME_MODE.write(mut m, 0x50)
+    FRAME_COUNTER.write(mut m, 0)
+    DECOMPRESSOR_BUDGET_RELOAD.write(mut m, 4)
+    VINT_FRAME_CALLBACK.write(mut m, 0x43EA)
+    let game_mode = GAME_MODE.read(mut m)
+    GAME_MODE.write(mut m, game_mode.wrapping_add(4))
+    SCENE_PHASE.write(mut m, 0)
+    m.flags_add(game_mode, 4)
+    m.flags_move(0u16)
+    m.charge(140 + 112 + 112 + 112 + 168 + 112 + 112 + 140)
+    m.call(code.VDP_INIT_REGISTER_SHADOW, 0x00EA48)?
+    m.charge(140)
+    m.call(code.VDP_WRITE_REGISTER_SHADOW, 0x00EA4E)?
+    m.sync(0x00EA4E)?
+    let at_a6 = m.cpu.a[6].long()
+    write_port_long(mut m, at_a6, 0xC000_0000)
+    m.flags_move(0xC000_0000u32)
+    m.charge(140)
+    m.sync(0x00EA54)?
+    let port = at_a6.wrapping_add(0xFFFF_FFFC)
+    write_port_word(mut m, port, 0)
+    hint_trampoline_layout.TARGET.write(mut m, HINT_TRAMPOLINE, 0x44B0)
+    let scene_parameters_place = SCENE_PARAMETERS + 2
+    let scene_parameters_02 = read_word(mut m, scene_parameters_place)
+    m.cpu.d[0].set_word(scene_parameters_02)
+    m.flags_move(scene_parameters_02)
+    m.charge(112 + 168 + 84 + 140)
+    m.call(code.VDP_SET_VRAM_ADDRESS_WORD, 0x00EA6C)?
+    m.sync(0x00EA6C)?
+    VDP_DATA.write_long(mut m, 0)
+    m.flags_move(0u32)
+    m.charge(196)
+    m.sync(0x00EA76)?
+    VDP_CONTROL.write_long(mut m, 0x4000_0010)
+    m.flags_move(0x4000_0010u32)
+    m.charge(196)
+    m.sync(0x00EA80)?
+    VDP_DATA.write_long(mut m, 0)
+    m.flags_move(0u32)
+    m.charge(196 + 140)
+    m.call(code.LEVEL_STATE_CLEAR, 0x00EA90)?
+    SCENE_4_UNREAD_WORD.write(mut m, 0)
+    m.flags_move(0u16)
+    m.charge(112 + 140)
+    m.call(code.VRAM_CLEAR_PLANES, 0x00EA9C)?
+    SCENE_ID.write(mut m, 5)
+    LEVEL_RESTART_REQUEST.write(mut m, 0)
+    m.flags_move(0u8)
+    m.charge(112 + 112 + 112)
+    m.rts()
+}

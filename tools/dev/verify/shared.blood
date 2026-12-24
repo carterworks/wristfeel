@@ -1,0 +1,149 @@
+/// Code that several functions share is written once, so what no state of one function did there may be left to another
+/// that ends in the same file.
+namespace dev.verify
+
+const MOST_HELPERS: u64 = 3
+
+/// What comparing a function showed when nothing differed.
+pub struct Compared {
+    covered: str
+    details: str
+    /// The instructions where something that a run can do was not done, or too rarely.
+    gaps: Set<i64>
+    /// Those where some way on is proven or declared impossible for this function. It says nothing of that way.
+    impossible: Set<i64>
+}
+
+priv fn Compared.covers(compared: Compared, address: i64) -> bool {
+    !compared.gaps.contains(address) && !compared.impossible.contains(address)
+}
+
+/// The instructions where a run of this function cannot do all that the code allows.
+pub fn impossible_in(case: compare.Case) -> Set<i64> {
+    let found: Set<i64> = []
+    for insn in case.insns { if insn.is_dead { found.insert(insn.address.to_i64()) } }
+    for edge in case.edges { if edge.is_dead { found.insert(edge.from.to_i64()) } }
+    for jump in case.jump_targets { if jump.is_dead { found.insert(jump.site.to_i64()) } }
+    for divide in case.divides { if divide.never_by_zero { found.insert(divide.site.to_i64()) } }
+    for one in case.loops {
+        if !one.impossible.is_empty() || found.contains(one.back.to_i64()) { found.insert(one.head.to_i64()) }
+    }
+    found
+}
+
+/// The files of the function at `entry` that have the instruction at `address`.
+priv fn homes_of(checker: Checker, entry: i64, address: i64) -> Vec<i64> {
+    let .Some(function) = checker.code.function(entry) else { return [] }
+    let .Ok(files) = try checker.files.function(entry) else { return [] }
+    let leaf = Leaf.new(function)
+    let homes: Vec<i64> = []
+    for file in files {
+        let tails = checker.files.tails_of(file.address)
+        let leaving = [edge for edge in leaf.edges if tails.contains(edge.to)]
+        if leaf.reachable(file.address, leaving).contains(address) { homes.push(file.address) }
+    }
+    homes
+}
+
+/// The only file of the function that has the instruction, if there is only one.
+priv fn only_home(checker: Checker, entry: i64, address: i64) -> Option<i64> {
+    let homes = homes_of(checker, entry, address)
+    if homes.len() == 1 { .Some(homes[0]) } else { .None }
+}
+
+/// The other functions that have the instruction in the same file, and only there.
+priv fn sharers_of(checker: Checker, entry: i64, address: i64) -> Vec<i64> {
+    let .Some(home) = only_home(checker, entry, address) else { return [] }
+    let sharers: Vec<i64> = []
+    for other in checker.files.functions_in(home) {
+        if other != entry && only_home(checker, other, address) == .Some(home) { sharers.push(other) }
+    }
+    sharers
+}
+
+/// Who covered the instruction, in the file where the function at `entry` has it.
+priv fn covering(
+    checker: Checker,
+    entry: i64,
+    address: i64,
+    done: Map<i64, Result<Compared, dev.Failure>>,
+) -> Option<i64> {
+    for other in sharers_of(checker, entry, address) {
+        let .Some(.Ok(compared)) = done.get_view(other) else { continue }
+        if compared.covers(address) { return .Some(other) }
+    }
+    .None
+}
+
+/// The shortest functions, not yet compared, that may cover what those compared did not.
+pub fn Checker.helpers(checker: Checker, done: Map<i64, Result<Compared, dev.Failure>>) -> Vec<i64> {
+    let helpers: Set<i64> = []
+    for entry in done.keys_view() {
+        let .Some(.Ok(compared)) = done.get_view(entry) else { continue }
+        for address in compared.gaps.items_view() {
+            if covering(checker, entry, address, done).is_some() { continue }
+            let others: Vec<(u64, i64)> = []
+            for other in sharers_of(checker, entry, address) {
+                let .Some(function) = checker.code.function(other) else { continue }
+                if !done.contains(other) { others.push((function.body.insns.len(), other)) }
+            }
+            others.sort()
+            others.truncate(MOST_HELPERS)
+            for (_, other) in others { helpers.insert(other) }
+        }
+    }
+    sorted_set(helpers.items())
+}
+
+/// What to report of a function, once those that share code with it are compared too.
+pub fn Checker.judged(
+    checker: Checker,
+    entry: i64,
+    done: Map<i64, Result<Compared, dev.Failure>>,
+) -> Result<str, dev.Failure> {
+    match done.get_view(entry) {
+        .None => .Err(dev.Failure { message: "was not compared" }),
+        .Some(.Err(dev.Failure { message })) => .Err(dev.Failure { message: message.clone() }),
+        .Some(.Ok(compared)) => {
+            let helpers: Vec<i64> = []
+            for address in compared.gaps.items_view() {
+                let .Some(other) = covering(checker, entry, address, done) else {
+                    let gap = "${translator.hex06(address)} covered by no function that shares it"
+                    return .Err(dev.Failure { message: "harness: coverage: $gap\n${compared.details}" })
+                }
+                helpers.push(other)
+            }
+            if helpers.is_empty() { return .Ok(compared.covered.clone()) }
+            let names = std.text.join([translator.hex06(helper) for helper in sorted_set(helpers)], ",")
+            .Ok("shared code covered by $names")
+        }
+    }
+}
+
+test "a function covers no instruction where some way on is impossible for it" {
+    let case = compare.Case {
+        entry: 0x10,
+        insns: [],
+        edges: [
+            compare.Edge { from: 0x10, to: 0x50, is_dead: false, is_declared: false },
+            compare.Edge { from: 0x20, to: 0x50, is_dead: true, is_declared: false },
+        ],
+        loops: [compare.Loop { head: 0x30, back: 0x38, impossible: [.Zero] }],
+        exits: [],
+        jump_targets: [compare.JumpTarget { site: 0x40, target: 0x50, is_dead: true }],
+        passed_tables: [],
+        passed_ports: [],
+        sets_status: false,
+        divides: [compare.Divide { site: 0x44, register: .None, never_by_zero: true }],
+        counters: [],
+        pool: [],
+        by_hand: compare.ByHand {},
+        counted: [],
+        paired: [],
+        variants: 1,
+    }
+    let gaps: Set<i64> = [0x48]
+    let compared = Compared { covered: "", details: "", gaps, impossible: impossible_in(case) }
+    assert compared.covers(0x10)
+    for address in [0x20i64, 0x30, 0x40, 0x44, 0x48] { assert !compared.covers(address) }
+}

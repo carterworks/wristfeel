@@ -1,0 +1,60 @@
+namespace game
+
+pub fn words_fill_32(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x056FE8)?
+
+    m.cpu.a[5].set_long(VDP_DATA.address)
+    m.charge(84)
+    while true {
+        m.sync(0x056FEE)?
+        let passed_d0 = m.cpu.d[0].long()
+        let at_a5 = m.cpu.a[5].long()
+        write_port_long(mut m, at_a5, passed_d0)
+        m.flags_move(passed_d0)
+        m.charge(84)
+        m.sync(0x056FF0)?
+        let passed_d0 = m.cpu.d[0].long()
+        write_port_long(mut m, at_a5, passed_d0)
+        m.flags_move(passed_d0)
+        m.charge(84)
+        m.sync(0x056FF2)?
+        let passed_d0 = m.cpu.d[0].long()
+        write_port_long(mut m, at_a5, passed_d0)
+        m.flags_move(passed_d0)
+        m.charge(84)
+        m.sync(0x056FF4)?
+        let passed_d0 = m.cpu.d[0].long()
+        write_port_long(mut m, at_a5, passed_d0)
+        m.flags_move(passed_d0)
+        m.charge(84)
+        m.sync(0x056FF6)?
+        let passed_d0 = m.cpu.d[0].long()
+        write_port_long(mut m, at_a5, passed_d0)
+        m.flags_move(passed_d0)
+        m.charge(84)
+        m.sync(0x056FF8)?
+        let passed_d0 = m.cpu.d[0].long()
+        write_port_long(mut m, at_a5, passed_d0)
+        m.flags_move(passed_d0)
+        m.charge(84)
+        m.sync(0x056FFA)?
+        let passed_d0 = m.cpu.d[0].long()
+        write_port_long(mut m, at_a5, passed_d0)
+        m.flags_move(passed_d0)
+        m.charge(84)
+        m.sync(0x056FFC)?
+        let passed_d0 = m.cpu.d[0].long()
+        write_port_long(mut m, at_a5, passed_d0)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(passed_d0)
+        m.cpu.d[7].set_word(remaining)
+        m.charge(84)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

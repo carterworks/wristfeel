@@ -1,0 +1,8 @@
+namespace game
+
+pub fn routine_90_substate_00_wait_for_touch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02E66A)?
+
+    m.charge(70)
+    routine_90_wait_for_touch(mut m)?
+}

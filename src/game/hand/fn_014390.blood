@@ -4,6 +4,7 @@ pub fn nametable_cell_pair_store_first(mut m: Machine) -> Exit needs { Game } fa
     m.sync(0x014390)?
 
     m.cpu.d[1].set_long(0)
+    m.flags_move(0u32)
     m.charge(28)
     nametable_cell_pair_store_last_from_offset(mut m)?
 }

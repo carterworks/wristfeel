@@ -1,0 +1,63 @@
+namespace game
+
+pub fn level_object_spawn_slot_15_now_and_then(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05B11E)?
+
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 7
+    m.flags_move(new_frame_counter)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(84 + 56)
+    if new_frame_counter != 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.cpu.a[1].set_long(short_address(object_list_heads_layout.OBJECT_LIST.of(OBJECT_LIST_HEADS)))
+    m.charge(70 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x05B134)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x3C)
+    let place_16 = at_a6.wrapping_add(0x16)
+    write_byte(mut m, place_16, 8)
+    let place_08 = at_a6.wrapping_add(8)
+    write_long(mut m, place_08, 0x08CE84)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x6588)
+    let place_18 = at_a6.wrapping_add(0x18)
+    write_word(mut m, place_18, 0x17)
+    m.flags_move(0x17u16)
+    m.charge(84 + 112 + 168 + 112 + 112)
+    m.sync(0x05B152)?
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 | 8)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 | 0x10)
+    let place_06 = at_a6.wrapping_add(6)
+    write_word(mut m, place_06, 0)
+    let place_05 = at_a6.wrapping_add(5)
+    write_byte(mut m, place_05, 0)
+    m.flags_move(0u8)
+    m.charge(140 + 140 + 112 + 112 + 140)
+    m.call(code.RANDOM_NEXT_B, 0x05B170)?
+    let object = m.cpu.a[0].long()
+    let left_in_d0 = m.cpu.d[0].long()
+    let swapped = left_in_d0 << 16 | left_in_d0 >> 16
+    let at_a6 = m.cpu.a[6].long()
+    let place_40 = at_a6.wrapping_add(0x40)
+    write_word(mut m, place_40, swapped.to_u16())
+    let x = level_object.X.read(mut m, object)
+    let new_x = x.wrapping_add(0x10)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, new_x)
+    let wide_object = object.to_u16()
+    let place_3A = at_a6.wrapping_add(0x3A)
+    write_word(mut m, place_3A, wide_object)
+    m.cpu.d[0].set_long(swapped)
+    m.cpu.d[1].set_word(new_x)
+    m.flags_add(x, 0x10)
+    m.flags_move(wide_object)
+    m.charge(28 + 84 + 84 + 56 + 84 + 84 + 112)
+    m.rts()
+}

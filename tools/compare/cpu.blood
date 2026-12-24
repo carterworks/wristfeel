@@ -87,8 +87,8 @@ pub fn Cpu.from_bytes(bytes: [u8; 128]) -> Cpu {
     cpu
 }
 
-/// With the time charged so far, and without what the original and a rewrite set at different moments.
-pub fn Cpu.settled(cpu: Cpu) -> Cpu { Cpu { cycles: cpu.time(), pending: 0, insn_pc: 0, ..cpu } }
+/// With the time charged so far, and without the trace bit and what the original and a rewrite set at different moments.
+pub fn Cpu.settled(cpu: Cpu) -> Cpu { Cpu { cycles: cpu.time(), pending: 0, insn_pc: 0, s: cpu.s & 1, ..cpu } }
 
 /// Without time, which only counts and never steers.
 pub fn Cpu.timeless(cpu: Cpu) -> Cpu {

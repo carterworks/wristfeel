@@ -1,0 +1,270 @@
+namespace game
+
+priv const SWAPPED_BY_INDEX: u32 = 0x66B2
+
+pub fn image_rotate_scale_to_cells(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x045A32)?
+
+    m.cpu.d[3].set_long(0x10)
+    let value = m.cpu.d[3].long()
+    let swapped = value << 16 | value >> 16
+    let new_passed_d6 = m.cpu.d[6].word().wrapping_add(0xC0) & 0x01FE
+    let at_a1 = SWAPPED_BY_INDEX
+    let entry = at_a1.wrapping_add(sign_extended(new_passed_d6))
+    let listed = read_word(mut m, entry)
+    let scaled_listed = listed << 6
+    let factor = m.cpu.d[7].word()
+    let multiply_clocks = 7 * muls_extra_cycles(factor)
+    let product = (scaled_listed.to_i16().to_i32() * factor.to_i16().to_i32()).to_u32()
+    m.cpu.d[0].set_long(product)
+    m.cpu.d[1].set_word(0x16A1)
+    m.cpu.d[2].set_word(0x16A1)
+    m.cpu.d[3].set_long(swapped)
+    m.cpu.d[4].set_long(swapped)
+    m.cpu.d[5].set_word(new_passed_d6)
+    m.cpu.a[1].set_long(at_a1)
+    m.cpu.x.set(listed >> 10 & 1 != 0)
+    m.flags_move(product)
+    m.charge(56 + 28 + 56 + 28 + 28 + 28 + 84 + 28 + 56 + 98 + 42 + 84 + 266 + multiply_clocks)
+    m.sync(0x045A56)?
+    let scaled_product = product << 4
+    let swapped_2 = scaled_product << 16 | scaled_product >> 16
+    let multiply_clocks = 7 * muls_extra_cycles(0x16A1)
+    let product = (swapped_2.to_u16().to_i16().to_i32() * 0x16A1).to_u32()
+    let new_swapped = swapped.wrapping_add(product)
+    let entry = at_a1.wrapping_add(sign_extended(new_passed_d6)).wrapping_add(0xFFFF_FF80)
+    let listed = read_word(mut m, entry)
+    m.cpu.d[0].set_long(product)
+    let scaled_listed = listed << 6
+    let negative_listed = negated(scaled_listed)
+    m.cpu.d[0].set_word(negative_listed)
+    m.cpu.d[3].set_long(new_swapped)
+    m.flags_sub(0u16, scaled_listed)
+    m.charge(56 + 56 + 28 + 266 + multiply_clocks + 56 + 98 + 42 + 84 + 28)
+    m.sync(0x045A66)?
+    let factor = m.cpu.d[7].word()
+    let multiply_clocks = 7 * muls_extra_cycles(factor)
+    let product = (negative_listed.to_i16().to_i32() * factor.to_i16().to_i32()).to_u32()
+    let scaled_product = product << 4
+    let swapped_3 = scaled_product << 16 | scaled_product >> 16
+    let multiply_clocks_4 = 7 * muls_extra_cycles(0x16A1)
+    let product_4 = (swapped_3.to_u16().to_i16().to_i32() * 0x16A1).to_u32()
+    m.cpu.d[0].set_long(product_4)
+    m.cpu.x.set(product >> 28 & 1 != 0)
+    m.flags_move(product_4)
+    m.charge(266 + multiply_clocks + 56 + 56 + 28 + 266 + multiply_clocks_4)
+    m.sync(0x045A6E)?
+    let new_swapped = swapped.wrapping_add(product_4)
+    let new_passed_d6 = m.cpu.d[6].word() & 0x01FE
+    let entry = at_a1.wrapping_add(sign_extended(new_passed_d6))
+    let listed = read_word(mut m, entry)
+    let scaled_listed = listed << 6
+    let factor = m.cpu.d[7].word()
+    let multiply_clocks = 7 * muls_extra_cycles(factor)
+    let product = (scaled_listed.to_i16().to_i32() * factor.to_i16().to_i32()).to_u32()
+    let shifted_product = (product.to_i32() >> 4).to_u32()
+    let entry = at_a1.wrapping_add(sign_extended(new_passed_d6)).wrapping_add(0xFFFF_FF80)
+    let listed = read_word(mut m, entry)
+    m.cpu.d[0].set_long(shifted_product)
+    m.cpu.d[0].set_word(listed)
+    m.cpu.d[4].set_long(new_swapped)
+    m.cpu.d[6].set_word(new_passed_d6)
+    m.cpu.a[5].set_long(shifted_product)
+    m.cpu.x.set(product >> 3 & 1 != 0)
+    m.flags_move(listed)
+    m.charge(56 + 56 + 98 + 42 + 84 + 266 + multiply_clocks + 56 + 56 + 28 + 98)
+    m.sync(0x045A84)?
+    let scaled_listed = listed << 6
+    let factor = m.cpu.d[7].word()
+    let multiply_clocks = 7 * muls_extra_cycles(factor)
+    let product = (negated(scaled_listed).to_i16().to_i32() * factor.to_i16().to_i32()).to_u32()
+    let shifted_product = (product.to_i32() >> 4).to_u32()
+    m.cpu.d[0].set_long(0)
+    m.cpu.d[5].set_word(0x03FF)
+    m.cpu.d[6].set_long(0)
+    m.cpu.d[7].set_long(0x1F)
+    m.cpu.a[1].set_long(0)
+    m.cpu.a[2].set_long(0)
+    m.cpu.a[4].set_long(NIBBLE_PAIR_PACKED_BUFFER)
+    m.cpu.a[6].set_long(shifted_product)
+    m.cpu.x.set(product >> 3 & 1 != 0)
+    m.flags_move(0x1Fu32)
+    m.charge(42 + 84 + 28 + 266 + multiply_clocks + 56 + 56 + 28 + 28 + 28 + 28 + 56 + 28 + 84 + 28)
+    while true {
+        m.sync(0x045AA2)?
+        let value = m.cpu.a[1].long()
+        let value_3 = m.cpu.a[2].long()
+        let value_4 = m.cpu.a[1].long().wrapping_add(m.cpu.a[5].long())
+        let value_5 = m.cpu.a[2].long().wrapping_add(m.cpu.a[6].long())
+        let swapped = value << 16 | value >> 16
+        let swapped_5 = value_3 << 16 | value_3 >> 16
+        let scaled_swapped = swapped_5.to_u16() << 5
+        m.cpu.d[1].set_long(swapped_5)
+        m.cpu.d[0].set_long(swapped)
+        let new_swapped = swapped.to_u16().wrapping_add(scaled_swapped) & m.cpu.d[5].word()
+        let new_swapped_5 = new_swapped.wrapping_sub(m.cpu.d[6].word())
+        let at_a4 = m.cpu.a[4].long()
+        write_word(mut m, at_a4, new_swapped_5)
+        let value = m.cpu.d[6].word()
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_add(value, new_swapped_5)
+        m.cpu.d[0].set_word(new_swapped_5)
+        m.cpu.d[1].set_word(scaled_swapped)
+        m.cpu.d[6].set_word(value.wrapping_add(new_swapped_5))
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(value_4)
+        m.cpu.a[2].set_long(value_5)
+        m.cpu.a[4].set_long(at_a4.wrapping_add(2))
+        m.charge(28 + 28 + 56 + 56 + 28 + 28 + 42 + 70 + 28 + 28 + 28 + 56 + 28)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    m.cpu.d[5].set_word(0x03FF)
+    m.cpu.d[7].set_long(0x1F)
+    m.cpu.a[2].set_long(IMAGE_ROTATE_ODD_PIXELS.address)
+    m.flags_move(0x1Fu32)
+    m.charge(84 + 56 + 28)
+    while true {
+        m.sync(0x045ACA)?
+        let swapped = m.cpu.d[3].long()
+        let swapped_7 = m.cpu.d[4].long()
+        let swapped_8 = swapped << 16 | swapped >> 16
+        let swapped = swapped_7 << 16 | swapped_7 >> 16
+        let new_swapped = swapped_8.to_u16() & 0x1F
+        m.cpu.d[0].set_long(swapped_8)
+        let new_swapped_7 = swapped.to_u16() & 0x1F
+        m.cpu.d[1].set_long(swapped)
+        let scaled_swapped = new_swapped_7 << 5
+        m.cpu.d[0].set_word(new_swapped)
+        m.cpu.d[1].set_word(scaled_swapped | new_swapped)
+        m.cpu.d[2].set_long(0x1F)
+        m.cpu.d[6].set_long(3)
+        m.cpu.a[4].set_long(NIBBLE_PAIR_PACKED_BUFFER)
+        m.cpu.x.set(new_swapped_7 >> 11 & 1 != 0)
+        m.flags_move(3u32)
+        m.charge(28 + 28 + 28 + 28 + 28 + 28 + 28 + 42 + 70 + 28 + 84 + 28)
+        while true {
+            m.sync(0x045AE4)?
+            let at_a4 = m.cpu.a[4].long()
+            let item = read_word(mut m, at_a4)
+            let swapped = m.cpu.d[1].word()
+            let new_swapped = swapped.wrapping_add(item)
+            m.cpu.d[1].set_word(new_swapped)
+            m.cpu.a[4].set_long(at_a4.wrapping_add(2))
+            m.flags_add(swapped, item)
+            m.charge(56)
+            m.sync(0x045AE6)?
+            let new_swapped_10 = new_swapped & m.cpu.d[5].word()
+            let at_a0 = m.cpu.a[0].long()
+            let entry = at_a0.wrapping_add(sign_extended(new_swapped_10))
+            let listed = read_byte(mut m, entry)
+            let at_a3 = m.cpu.a[3].long()
+            write_byte(mut m, at_a3, listed)
+            let at_a4_2 = at_a4.wrapping_add(2)
+            let item = read_word(mut m, at_a4_2)
+            let new_swapped = new_swapped_10.wrapping_add(item) & m.cpu.d[5].word()
+            let entry = at_a0.wrapping_add(sign_extended(new_swapped))
+            let listed = read_byte(mut m, entry)
+            let at_a2 = m.cpu.a[2].long()
+            write_byte(mut m, at_a2, listed)
+            let at_a4 = at_a4_2.wrapping_add(2)
+            let item = read_word(mut m, at_a4)
+            let new_swapped_14 = new_swapped.wrapping_add(item) & m.cpu.d[5].word()
+            let entry = at_a0.wrapping_add(sign_extended(new_swapped_14))
+            let listed = read_byte(mut m, entry)
+            let at_a3_2 = at_a3.wrapping_add(1)
+            write_byte(mut m, at_a3_2, listed)
+            let at_a4_3 = at_a4.wrapping_add(2)
+            let item = read_word(mut m, at_a4_3)
+            let new_swapped = new_swapped_14.wrapping_add(item) & m.cpu.d[5].word()
+            let entry = at_a0.wrapping_add(sign_extended(new_swapped))
+            let listed = read_byte(mut m, entry)
+            let at_a2_2 = at_a2.wrapping_add(1)
+            write_byte(mut m, at_a2_2, listed)
+            let at_a4 = at_a4_3.wrapping_add(2)
+            let item = read_word(mut m, at_a4)
+            let new_swapped_18 = new_swapped.wrapping_add(item) & m.cpu.d[5].word()
+            let entry = at_a0.wrapping_add(sign_extended(new_swapped_18))
+            let listed = read_byte(mut m, entry)
+            let at_a3 = at_a3_2.wrapping_add(1)
+            write_byte(mut m, at_a3, listed)
+            let at_a4_4 = at_a4.wrapping_add(2)
+            let item = read_word(mut m, at_a4_4)
+            let new_swapped = new_swapped_18.wrapping_add(item) & m.cpu.d[5].word()
+            m.cpu.d[1].set_word(new_swapped)
+            m.cpu.a[2].set_long(at_a2_2.wrapping_add(1))
+            m.cpu.a[3].set_long(at_a3.wrapping_add(1))
+            m.cpu.a[4].set_long(at_a4_4.wrapping_add(2))
+            m.flags_add(new_swapped_18, item)
+            m.flags_move(new_swapped)
+            m.charge(28 + 126 + 56 + 28 + 126 + 56 + 28 + 126 + 56 + 28 + 126 + 56 + 28 + 126 + 56 + 28)
+            m.sync(0x045B10)?
+            let entry = at_a0.wrapping_add(sign_extended(new_swapped))
+            let listed = read_byte(mut m, entry)
+            let at_a2 = at_a2_2.wrapping_add(1)
+            write_byte(mut m, at_a2, listed)
+            let at_a4 = at_a4_4.wrapping_add(2)
+            let item = read_word(mut m, at_a4)
+            let new_swapped_22 = new_swapped.wrapping_add(item) & m.cpu.d[5].word()
+            let entry = at_a0.wrapping_add(sign_extended(new_swapped_22))
+            let listed = read_byte(mut m, entry)
+            let at_a3_3 = at_a3.wrapping_add(1)
+            write_byte(mut m, at_a3_3, listed)
+            let at_a4_5 = at_a4.wrapping_add(2)
+            let item = read_word(mut m, at_a4_5)
+            let new_swapped = new_swapped_22.wrapping_add(item) & m.cpu.d[5].word()
+            let entry = at_a0.wrapping_add(sign_extended(new_swapped))
+            let listed = read_byte(mut m, entry)
+            let at_a2_3 = at_a2.wrapping_add(1)
+            write_byte(mut m, at_a2_3, listed)
+            let at_a2 = at_a2_3.wrapping_add(1)
+            let place_before = at_a2.wrapping_sub(4)
+            let item = read_long(mut m, place_before)
+            let shifted_item = item >> 4
+            let at_a3 = at_a3_3.wrapping_add(1)
+            let place_before_2 = at_a3.wrapping_sub(4)
+            let item_10 = read_long(mut m, place_before_2)
+            let new_item = item_10 | shifted_item
+            write_long(mut m, place_before_2, new_item)
+            let remaining = m.cpu.d[6].word().wrapping_sub(1)
+            m.cpu.x.set(item >> 3 & 1 != 0)
+            m.flags_move(new_item)
+            m.cpu.d[0].set_long(shifted_item)
+            m.cpu.d[1].set_word(new_swapped)
+            m.cpu.d[6].set_word(remaining)
+            m.cpu.a[2].set_long(place_before)
+            m.cpu.a[3].set_long(place_before_2.wrapping_add(0x80))
+            m.cpu.a[4].set_long(at_a4_5.wrapping_add(2))
+            m.charge(126 + 56 + 28 + 126 + 56 + 28 + 126 + 98 + 56 + 56 + 154 + 56)
+            if remaining == 0xFFFF {
+                m.charge(98)
+                break
+            }
+            m.charge(70)
+        }
+        m.sync(0x045B32)?
+        let product = m.cpu.a[6].long()
+        let swapped = m.cpu.d[3].long()
+        let product_8 = m.cpu.a[5].long()
+        let swapped_12 = m.cpu.d[4].long()
+        let at_a3 = m.cpu.a[3].long()
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_add(swapped_12, product_8)
+        m.cpu.d[3].set_long(swapped.wrapping_sub(product))
+        m.cpu.d[4].set_long(swapped_12.wrapping_add(product_8))
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[3].set_long(at_a3.wrapping_sub(0x01FC))
+        m.charge(56 + 56 + 56)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

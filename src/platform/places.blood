@@ -75,6 +75,34 @@ pub fn Variable.write<T: std.Copy + Operand>(variable: Variable<T>, mut m: Machi
     store(mut m, variable.address, value)
 }
 
+/// A register of the hardware, which may take words and longs of the same address differently.
+@derive(Copy)
+pub struct Port { pub address: u32 }
+
+@inline
+pub fn Port.read_byte(port: Port, mut m: Machine) -> u8 needs { Game } { read_port_byte(mut m, port.address) }
+
+@inline
+pub fn Port.read_word(port: Port, mut m: Machine) -> u16 needs { Game } { read_port_word(mut m, port.address) }
+
+@inline
+pub fn Port.read_long(port: Port, mut m: Machine) -> u32 needs { Game } { read_port_long(mut m, port.address) }
+
+@inline
+pub fn Port.write_byte(port: Port, mut m: Machine, value: u8) needs { Game } {
+    write_port_byte(mut m, port.address, value)
+}
+
+@inline
+pub fn Port.write_word(port: Port, mut m: Machine, value: u16) needs { Game } {
+    write_port_word(mut m, port.address, value)
+}
+
+@inline
+pub fn Port.write_long(port: Port, mut m: Machine, value: u32) needs { Game } {
+    write_port_long(mut m, port.address, value)
+}
+
 /// A field of the records that begin at a `base`.
 @derive(Copy)
 pub struct Field<T> { pub offset: u32 }

@@ -1,0 +1,30 @@
+namespace game
+
+pub fn level_object_slot_4_slot_06_start_at_random_angle(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x057792)?
+
+    m.charge(140)
+    m.call(code.RANDOM_NEXT_A, 0x057798)?
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    let new_random_value = random_value & 0x01FF
+    let new_random_value_2 = new_random_value.wrapping_sub(0x0100)
+    let new_random_value = random_value & 0x07FF
+    let new_random_value_4 = new_random_value.wrapping_sub(0x0100)
+    let new_random_value = random_value & 0x1F
+    let new_random_value_6 = new_random_value.wrapping_sub(0x10)
+    let place_32 = m.cpu.a[6].long().wrapping_add(0x32)
+    write_word(mut m, place_32, 0x20)
+    let at_a2 = m.cpu.a[2].long()
+    let place_20 = at_a2.wrapping_add(0x20)
+    let word_20 = read_word(mut m, place_20)
+    let place_24 = at_a2.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    m.cpu.d[1].set_word(new_random_value_2)
+    m.cpu.d[2].set_word(new_random_value_4)
+    m.cpu.d[3].set_word(new_random_value_6.wrapping_add(word_20))
+    m.cpu.d[4].set_word(word_24)
+    m.flags_add(new_random_value_6, word_20)
+    m.flags_move(word_24)
+    m.charge(84 + 28 + 28 + 56 + 56 + 56 + 56 + 56 + 56 + 112 + 84 + 84)
+    m.jump(code.TIMED_CHILD_INIT, 0x0577C2)
+}

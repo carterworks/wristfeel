@@ -1,0 +1,40 @@
+namespace game
+
+pub fn launched_object_claim_record(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x039182)?
+
+    m.cpu.d[5].set_long(7)
+    m.cpu.a[1].set_long(short_address(LAUNCHED_OBJECT_RECORDS))
+    m.flags_move(7u32)
+    m.charge(56 + 28)
+    while true {
+        m.sync(0x039188)?
+        let at_a1 = m.cpu.a[1].long()
+        let state = launched_object_record.STATE.read(mut m, at_a1)
+        m.flags_move(state)
+        m.charge(56)
+        if state == 0 {
+            m.charge(56)
+            break
+        }
+        let remaining = m.cpu.d[5].word().wrapping_sub(1)
+        m.cpu.d[5].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(4))
+        m.charge(70 + 84)
+        if remaining == 0xFFFF {
+            m.charge(98 + 112)
+            return m.rts()
+        }
+        m.charge(70)
+    }
+    let at_a1 = m.cpu.a[1].long()
+    let record_index = launched_object_record.RECORD_INDEX.read(mut m, at_a1)
+    let at_a6 = m.cpu.a[6].long()
+    launcher_object.RECORD_INDEX.write(mut m, at_a6, record_index)
+    launched_object_record.STATE.write(mut m, at_a1, 3)
+    let wide_at_a6 = at_a6.to_u16()
+    launched_object_record.OBJECT.write(mut m, at_a1, wide_at_a6)
+    m.flags_move(wide_at_a6)
+    m.charge(140 + 84 + 84 + 112)
+    m.rts()
+}

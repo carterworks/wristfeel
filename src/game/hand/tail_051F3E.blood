@@ -1,0 +1,24 @@
+namespace game
+
+pub fn routine_674_blend_lines(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let countdown = object_slot.COUNTDOWN.read(mut m, m.cpu.a[0].long())
+    let game_option_flags = GAME_OPTION_FLAGS.read(mut m)
+    m.flags_move(countdown)
+    m.cpu.z.set(game_option_flags & 0x10 == 0)
+    m.cpu.d[1].set_word(countdown)
+    m.cpu.a[3].set_long(PALETTE_REQUEST_FOLLOW_TABLE)
+    m.cpu.a[4].set_long(PALETTE_REQUEST_START_TABLES)
+    m.charge(84 + 84 + 84 + 112)
+    if game_option_flags & 0x10 != 0 {
+        let at_a4 = PALETTE_REQUEST_START_TABLES
+        m.cpu.a[4].set_long(at_a4.wrapping_add(0x20))
+        m.charge(84 + 56)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(short_address(PALETTE_BUFFER))
+    m.charge(56 + 140)
+    m.call(code.PALETTE_BLEND_ONE_LINE, 0x051F66)?
+    m.charge(112)
+    m.rts()
+}

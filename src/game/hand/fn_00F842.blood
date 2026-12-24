@@ -1,0 +1,121 @@
+namespace game
+
+pub fn vint_upload_level_flag_tiles(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00F842)?
+
+    let level_flags = read_byte(mut m, LEVEL_FLAGS.address)
+    write_byte(mut m, LEVEL_FLAGS.address, level_flags & 0xEF)
+    m.cpu.z.set(level_flags & 0x10 == 0)
+    m.charge(140)
+    if level_flags & 0x10 == 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+    let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+    m.cpu.d[4].set_word(vdp_register_shadow_02)
+    let vdp_register_shadow = m.cpu.d[4].long()
+    let new_vdp_register_shadow = vdp_register_shadow | 0x10
+    m.cpu.d[4].set_long(new_vdp_register_shadow)
+    m.flags_move(vdp_register_shadow_02)
+    m.cpu.z.set(vdp_register_shadow & 0x10 == 0)
+    m.charge(70 + 84 + 70)
+    m.sync(0x00F854)?
+    let wide_vdp_register_shadow = new_vdp_register_shadow.to_u16()
+    let at_a6 = m.cpu.a[6].long()
+    write_port_word(mut m, at_a6, wide_vdp_register_shadow)
+    m.flags_move(wide_vdp_register_shadow)
+    let status = m.status()
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, status)
+    m.cpu.a[7].set_long(place_before)
+    m.charge(56 + 98)
+    m.sync(0x00F858)?
+    m.charge(140)
+    m.set_status(m.status() | 0x0700, 0x00F85C)?
+    m.sync(0x00F85C)?
+    Z80_BUS_CONTROL.write_word(mut m, 0x0100)
+    m.flags_move(0x0100u16)
+    m.charge(140)
+    while true {
+        m.sync(0x00F864)?
+        let z80_bus_control = Z80_BUS_CONTROL.read_byte(mut m)
+        m.cpu.z.set(z80_bus_control & 1 == 0)
+        m.charge(140)
+        if z80_bus_control & 1 != 0 {
+            m.charge(70)
+            continue
+        }
+        m.charge(56)
+        break
+    }
+    m.sync(0x00F86E)?
+    let at_a6 = m.cpu.a[6].long()
+    write_port_long(mut m, at_a6, 0x9401_9300)
+    m.flags_move(0x9401_9300u32)
+    m.charge(140)
+    m.sync(0x00F874)?
+    write_port_long(mut m, at_a6, 0x96B9_9500)
+    m.flags_move(0x96B9_9500u32)
+    m.charge(140)
+    m.sync(0x00F87A)?
+    write_port_word(mut m, at_a6, 0x977F)
+    m.flags_move(0x977Fu16)
+    m.charge(84)
+    m.sync(0x00F87E)?
+    write_port_word(mut m, at_a6, 0x5000)
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, 0x83)
+    m.cpu.a[7].set_long(place_before)
+    m.flags_move(0x83u16)
+    m.charge(84 + 84)
+    while true {
+        m.sync(0x00F886)?
+        let z80_bus_control = Z80_BUS_CONTROL.read_byte(mut m)
+        m.cpu.z.set(z80_bus_control & 1 == 0)
+        m.charge(140)
+        if z80_bus_control & 1 != 0 {
+            m.charge(70)
+            continue
+        }
+        m.charge(56)
+        break
+    }
+    m.sync(0x00F890)?
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_word(mut m, at_a7)
+    let at_a6 = m.cpu.a[6].long()
+    write_port_word(mut m, at_a6, saved)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(2))
+    m.flags_move(saved)
+    m.charge(84)
+    m.sync(0x00F892)?
+    Z80_BUS_CONTROL.write_word(mut m, 0)
+    m.flags_move(0u16)
+    m.charge(140)
+    m.sync(0x00F89A)?
+    let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+    let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+    write_port_word(mut m, at_a6, vdp_register_shadow_02)
+    m.flags_move(vdp_register_shadow_02)
+    m.charge(112)
+    m.sync(0x00F89E)?
+    write_port_long(mut m, at_a6, 0x5000_0003)
+    m.flags_move(0x5000_0003u32)
+    m.charge(140)
+    m.sync(0x00F8A4)?
+    let nibble_pair_packed_buffer = read_word(mut m, NIBBLE_PAIR_PACKED_BUFFER)
+    let port = at_a6.wrapping_add(0xFFFF_FFFC)
+    write_port_word(mut m, port, nibble_pair_packed_buffer)
+    m.flags_move(nibble_pair_packed_buffer)
+    m.charge(168)
+    m.sync(0x00F8AC)?
+    let at_a7_2 = at_a7.wrapping_add(2)
+    let saved = read_word(mut m, at_a7_2)
+    m.cpu.a[7].set_long(at_a7_2.wrapping_add(2))
+    m.charge(112)
+    m.set_status(saved, 0x00F8AE)?
+    m.sync(0x00F8AE)?
+    m.charge(112)
+    m.rts()
+}

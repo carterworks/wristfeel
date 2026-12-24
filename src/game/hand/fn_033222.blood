@@ -1,0 +1,91 @@
+namespace game
+
+pub fn routine_564_state_08_circle_until_low(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x033222)?
+
+    let object = m.cpu.a[0].long()
+    let linked_part_object_3 = LINKED_PART_OBJECT_3.read(mut m)
+    let at_a5 = sign_extended(linked_part_object_3)
+    let state = level_object.STATE.read(mut m, at_a5)
+    m.cpu.d[0].set_byte(state)
+    let new_state = m.cpu.d[0].word() & 0x7F
+    m.cpu.d[0].set_word(new_state)
+    m.cpu.a[5].set_long(at_a5)
+    m.charge(70 + 84 + 84 + 56 + 56)
+    if new_state == 3 {
+        level_object.STATE.write(mut m, object, 0x0C)
+        routine_568_object.COUNTDOWN.write(mut m, object, 0x1E)
+        m.flags_move(0x1Eu16)
+        m.charge(56 + 112 + 112 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0332FE)
+    }
+    let scene_3_moving_y_fixed_place = SCENE_3_MOVING_Y_FIXED.address + 3
+    let scene_3_moving_y_fixed_03 = read_byte(mut m, scene_3_moving_y_fixed_place)
+    m.flags_cmp(scene_3_moving_y_fixed_03, 5)
+    m.charge(70 + 112)
+    if scene_3_moving_y_fixed_03.to_i8() < 5 {
+        m.charge(70 + 126)
+        m.call(code.ROUTINE_564_CIRCLE_STEP, 0x033364)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x033364)
+    }
+    m.charge(56)
+    m.sync(0x03330C)?
+    OBJECT_SCREEN_X.write(mut m, 0x32)
+    let scene_3_moving_state = SCENE_3_MOVING_STATE.read(mut m)
+    SCENE_3_MOVING_STATE.write(mut m, scene_3_moving_state.wrapping_add(0x14))
+    let scene_3_moving_state_2 = SCENE_3_MOVING_STATE.read(mut m)
+    m.flags_add(scene_3_moving_state, 0x14)
+    m.flags_cmp(scene_3_moving_state_2, 0x1000)
+    m.charge(112 + 140 + 112)
+    if scene_3_moving_state_2.to_i16() <= 0x1000 {
+        m.charge(70 + 126)
+        m.call(code.ROUTINE_564_CIRCLE_STEP, 0x033364)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x033364)
+    }
+    level_object.STATE.write(mut m, object, 0x0C)
+    routine_568_object.COUNTDOWN.write(mut m, object, 0x1E)
+    let scene_3_moving_y_fixed_place = SCENE_3_MOVING_Y_FIXED.address + 3
+    let scene_3_moving_y_fixed_03 = read_byte(mut m, scene_3_moving_y_fixed_place)
+    write_byte(mut m, scene_3_moving_y_fixed_place, scene_3_moving_y_fixed_03 | 0x40)
+    m.flags_move(0x1Eu16)
+    m.cpu.z.set(scene_3_moving_y_fixed_03 & 0x40 == 0)
+    m.charge(56 + 112 + 112 + 140)
+    if scene_3_moving_y_fixed_03 & 0x40 != 0 {
+        m.charge(70 + 126)
+        m.call(code.ROUTINE_564_CIRCLE_STEP, 0x033364)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x033364)
+    }
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x03333E)?
+    let object = m.cpu.a[0].long()
+    if m.cpu.z.is_set() {
+        m.charge(70 + 126)
+        m.call(code.ROUTINE_564_CIRCLE_STEP, 0x033364)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x033364)
+    }
+    let routine_550_pass_count = ROUTINE_550_PASS_COUNT.read(mut m)
+    ROUTINE_550_PASS_COUNT.write(mut m, routine_550_pass_count.wrapping_add(1))
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x010C)
+    let place_17 = at_a6.wrapping_add(0x17)
+    write_byte(mut m, place_17, 0x13)
+    let screen_x = read_long(mut m, object_slot.SCREEN_X.of(object))
+    let place_28 = at_a6.wrapping_add(0x28)
+    write_long(mut m, place_28, screen_x)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, 0x0170)
+    let y = level_object.Y.read(mut m, object)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, y)
+    m.flags_add(routine_550_pass_count, 1)
+    m.flags_move(y)
+    m.charge(56 + 112 + 84 + 112 + 196 + 112 + 140 + 126)
+    m.call(code.ROUTINE_564_CIRCLE_STEP, 0x033364)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x033364)
+}

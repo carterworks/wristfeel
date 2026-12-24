@@ -1,0 +1,19 @@
+namespace game
+
+pub fn routine_2d0_slot_04_fire_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x029584)?
+
+    let object = m.cpu.a[0].long()
+    write_word(mut m, object_slot.FRAME_TIMER.of(object), 0)
+    level_object.STATE.write(mut m, object, 0x14)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    object_slot.ANIMATION.write(mut m, object, 6)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    m.flags_move(0u16)
+    m.charge(70 + 112 + 112 + 168 + 112 + 112)
+    m.sync(0x029492)?
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFB)
+    m.charge(140)
+    routine_2d0_fire(mut m)?
+}

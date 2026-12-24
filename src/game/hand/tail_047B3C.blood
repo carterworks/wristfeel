@@ -1,0 +1,42 @@
+namespace game
+
+priv const LISTED_BY_FORMATION_WAVE_PHASE_047B3C: u32 = 0x047B78
+
+pub fn routine_174_spawn_routine_10c_in_wave(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x047B46)?
+    let object = m.cpu.a[0].long()
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x047B48)?
+    let formation_wave_phase_place = FORMATION_WAVE_PHASE.address + 1
+    let formation_wave_phase_01 = read_byte(mut m, formation_wave_phase_place)
+    let new_formation_wave_phase = formation_wave_phase_01.to_u16().wrapping_sub(1)
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x010C)
+    let place_2F = at_a6.wrapping_add(0x2F)
+    write_byte(mut m, place_2F, 4)
+    let entry = LISTED_BY_FORMATION_WAVE_PHASE_047B3C.wrapping_add(sign_extended(new_formation_wave_phase))
+    let listed = read_byte(mut m, entry)
+    let place_17 = at_a6.wrapping_add(0x17)
+    write_byte(mut m, place_17, listed)
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, x)
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, camera_y)
+    let formation_wave_phase_place = FORMATION_WAVE_PHASE.address + 1
+    let formation_wave_phase_01 = read_byte(mut m, formation_wave_phase_place)
+    write_byte(mut m, formation_wave_phase_place, formation_wave_phase_01.wrapping_add(1))
+    level_object.STATE.write(mut m, object, 4)
+    m.cpu.d[0].set_long(new_formation_wave_phase.to_u32())
+    m.flags_add(formation_wave_phase_01, 1)
+    m.flags_move(4u8)
+    m.charge(28 + 84 + 28 + 84 + 112 + 154 + 140 + 140 + 112 + 112 + 112)
+    m.rts()
+}

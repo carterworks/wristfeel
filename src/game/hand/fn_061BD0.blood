@@ -1,0 +1,100 @@
+namespace game
+
+pub fn hint_scanline_down_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x061BD0)?
+
+    m.refresh_skip(112)
+    m.push(m.cpu.d[1].long())
+    m.push(m.cpu.d[0].long())
+    let hint_scan_counter = HINT_SCAN_COUNTER.read(mut m)
+    HINT_SCAN_COUNTER.write(mut m, hint_scan_counter.wrapping_add(1))
+    let hint_scan_counter_2 = HINT_SCAN_COUNTER.read(mut m)
+    m.charge(112 + 56 + 112 + 112)
+    if hint_scan_counter_2.to_i16() > 0xDE {
+        m.flags_add(hint_scan_counter, 1)
+        m.flags_cmp(hint_scan_counter_2, 0xDE)
+        m.charge(70)
+        m.sync(0x061C32)?
+        m.refresh_skip(112)
+        let at_a7 = m.cpu.a[7].long()
+        let saved = read_long(mut m, at_a7)
+        let next = at_a7.wrapping_add(4)
+        let saved_2 = read_long(mut m, next)
+        m.cpu.d[0].set_long(saved)
+        m.cpu.d[1].set_long(saved_2)
+        m.cpu.a[7].set_long(next.wrapping_add(4))
+        m.charge(112 + 84)
+        m.sync(0x061C36)?
+        VDP_CONTROL.write_word(mut m, 0x8004)
+        m.flags_move(0x8004u16)
+        m.charge(140)
+        m.sync(0x061C3E)?
+        m.charge(140)
+        return m.rte()?
+    }
+    let hint_shear_positive = HINT_SHEAR_POSITIVE.read(mut m)
+    let hint_shear_scale = HINT_SHEAR_SCALE.read(mut m)
+    let new_hint_shear_positive = hint_shear_positive.wrapping_add(hint_shear_scale)
+    let hint_shear_negative = HINT_SHEAR_NEGATIVE.read(mut m)
+    m.flags_add(hint_shear_positive, hint_shear_scale)
+    m.flags_cmp(new_hint_shear_positive, hint_shear_negative)
+    m.cpu.d[1].set_long(new_hint_shear_positive)
+    m.charge(56 + 112 + 126 + 126)
+    if new_hint_shear_positive.to_i32() <= hint_shear_negative.to_i32() {
+        HINT_SHEAR_POSITIVE.write(mut m, new_hint_shear_positive)
+        m.flags_move(new_hint_shear_positive)
+        m.charge(56 + 112)
+        m.sync(0x061BF2)?
+        VDP_CONTROL.write_long(mut m, 0x4000_0010)
+        let shifted_hint_shear_positive = (new_hint_shear_positive.to_i32() >> 8).to_u32()
+        m.cpu.d[1].set_long(shifted_hint_shear_positive)
+        m.flags_move(shifted_hint_shear_positive)
+        m.cpu.c.set(new_hint_shear_positive >> 7 & 1 != 0)
+        m.cpu.x.set(new_hint_shear_positive >> 7 & 1 != 0)
+        m.charge(196 + 56 + 112)
+        m.sync(0x061BFE)?
+        let wide_hint_shear_positive = shifted_hint_shear_positive.to_u16()
+        VDP_DATA.write_word(mut m, wide_hint_shear_positive)
+        m.refresh_skip(112 + 112)
+        let at_a7 = m.cpu.a[7].long()
+        let saved = read_long(mut m, at_a7)
+        let next = at_a7.wrapping_add(4)
+        let saved_4 = read_long(mut m, next)
+        m.cpu.d[0].set_long(saved)
+        m.cpu.d[1].set_long(saved_4)
+        m.cpu.a[7].set_long(next.wrapping_add(4))
+        m.flags_move(wide_hint_shear_positive)
+        m.charge(112 + 112 + 84)
+        m.sync(0x061C08)?
+        m.charge(140)
+        return m.rte()?
+    }
+    m.charge(70)
+    m.sync(0x061C0A)?
+    let hint_scan_counter = HINT_SCAN_COUNTER.read(mut m)
+    let negative_hint_scan_counter = negated(hint_scan_counter)
+    let new_hint_scan_counter = negative_hint_scan_counter.wrapping_add(0xE0)
+    m.cpu.d[0].set_word(new_hint_scan_counter)
+    m.flags_add(negative_hint_scan_counter, 0xE0)
+    m.charge(84 + 28 + 56)
+    m.sync(0x061C14)?
+    VDP_CONTROL.write_long(mut m, 0x4000_0010)
+    m.flags_move(0x4000_0010u32)
+    m.charge(196)
+    m.sync(0x061C1E)?
+    VDP_DATA.write_word(mut m, new_hint_scan_counter)
+    m.refresh_skip(112 + 112)
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_long(mut m, at_a7)
+    let next = at_a7.wrapping_add(4)
+    let saved_6 = read_long(mut m, next)
+    hint_trampoline_layout.TARGET.write(mut m, HINT_TRAMPOLINE, 0x061C40)
+    m.cpu.d[0].set_long(saved)
+    m.cpu.d[1].set_long(saved_6)
+    m.cpu.a[7].set_long(next.wrapping_add(4))
+    m.flags_move(0x061C40u32)
+    m.charge(112 + 112 + 84 + 168)
+    m.sync(0x061C30)?
+    m.charge(140)
+    m.rte()?
+}

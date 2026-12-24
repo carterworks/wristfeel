@@ -1,0 +1,55 @@
+namespace game
+
+priv const ITEM_BY_LEVEL_SCENE_OFFSET_SOURCE_OBJECT_05CC04: u32 = 0x05D6F6
+
+pub fn scene_hook_jump_slot_12_end_when_flagged(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05CC04)?
+
+    let flag = object_pair_position_layout.FLAG.read(mut m, OBJECT_PAIR_POSITION.address)
+    m.charge(84)
+    if flag != 0 {
+        SCENE_PHASE.write(mut m, 2)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let level_scene_offset_source_object = read_byte(mut m, LEVEL_SCENE_OFFSET_SOURCE_OBJECT.address)
+    m.flags_move(level_scene_offset_source_object)
+    m.cpu.d[0].set_byte(level_scene_offset_source_object)
+    m.charge(84 + 28)
+    if level_scene_offset_source_object.to_i8() < 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let scroll_effect_current = read_byte(mut m, SCROLL_EFFECT_CURRENT.address)
+    m.flags_cmp(level_scene_offset_source_object, scroll_effect_current)
+    m.charge(84 + 84)
+    if level_scene_offset_source_object == scroll_effect_current {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    write_byte(mut m, SCROLL_EFFECT_CURRENT.address, level_scene_offset_source_object)
+    write_byte(mut m, LEVEL_SCENE_OFFSET_SOURCE_OBJECT.address, level_scene_offset_source_object)
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.flags_move(level_scene_offset_source_object)
+    m.charge(84 + 84 + 84 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x05CC34)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x50)
+    let level_scene_offset_source_object = read_byte(mut m, LEVEL_SCENE_OFFSET_SOURCE_OBJECT.address)
+    let at_a1 = ITEM_BY_LEVEL_SCENE_OFFSET_SOURCE_OBJECT_05CC04
+    let entry = at_a1.wrapping_add(sign_extended(level_scene_offset_source_object.to_u16()))
+    let listed = read_long(mut m, entry)
+    let item = read_long(mut m, listed)
+    let at_a2 = listed.wrapping_add(4)
+    let item_2 = read_byte(mut m, at_a2)
+    let level_scene_offset_source_object_place = LEVEL_SCENE_OFFSET_SOURCE_OBJECT.address + 1
+    write_byte(mut m, level_scene_offset_source_object_place, item_2)
+    m.cpu.d[0].set_long(level_scene_offset_source_object.to_u32())
+    m.cpu.a[1].set_long(at_a1)
+    m.cpu.a[2].set_long(at_a2.wrapping_add(1))
+    m.cpu.a[3].set_long(item)
+    m.flags_move(item_2)
+    m.charge(84 + 28 + 84 + 56 + 126 + 84 + 112 + 112)
+    m.rts()
+}

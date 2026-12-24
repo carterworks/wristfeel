@@ -1,0 +1,59 @@
+namespace game
+
+pub fn routine_5a4_state_2c_follow_until_touched(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03BF14)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(70 + 112)
+    if touch_flags & 1 == 0 {
+        let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+        object_slot.STATE.write(mut m, object, state_scratch)
+        level_object.SLOT_ROW.write(mut m, object, 1)
+        m.flags_move(1u8)
+        m.charge(70 + 140 + 112 + 70)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD_JUMP_03C56A, 0x03C1D4)
+    }
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(56 + 112 + 196 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x03C188)?
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    let place_37 = object.wrapping_add(0x37)
+    let byte_37 = read_byte(mut m, place_37)
+    m.cpu.d[0].set_byte(contact_countdown)
+    m.charge(84 + 84)
+    if contact_countdown == byte_37 {
+        m.flags_cmp(contact_countdown, byte_37)
+        m.charge(70 + 70)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD_JUMP_03C56A, 0x03C1C4)
+    }
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0x7F7F)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+    object_slot.STATE.write(mut m, object, state_scratch)
+    level_object.SLOT_ROW.write(mut m, object, 0x10)
+    let x = level_object.X.read(mut m, m.cpu.a[1].long())
+    let x_2 = level_object.X.read(mut m, object)
+    let new_x = x.wrapping_sub(x_2)
+    m.cpu.d[0].set_word(new_x)
+    m.cpu.d[1].set_word(0xFC00)
+    m.charge(56 + 112 + 112 + 140 + 112 + 56 + 84 + 84)
+    if new_x.to_i16() < 0 {
+        let value = m.cpu.d[1].word()
+        m.cpu.d[1].set_word(negated(value))
+        m.flags_sub(0u16, value)
+        m.charge(56 + 28)
+    } else {
+        m.flags_sub(x, x_2)
+        m.charge(70)
+    }
+    m.sync(0x03C1BA)?
+    object_slot.VELOCITY_X.write(mut m, object, m.cpu.d[1].word())
+    object_slot.VELOCITY_Y.write(mut m, object, 0xFD80)
+    m.flags_move(0xFD80u16)
+    m.charge(84 + 112 + 70)
+    m.jump(code.OBJECT_DRAW_LIST_ADD_JUMP_03C56A, 0x03C1C4)
+}

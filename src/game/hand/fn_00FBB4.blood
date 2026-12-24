@@ -1,0 +1,51 @@
+namespace game
+
+priv const SPAWN_RECORDS_00FBB4: u32 = 0xFE82
+
+pub fn routine_654_state_0c_scroll_then_show_texts(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00FBB4)?
+
+    let object = m.cpu.a[0].long()
+    write_long(mut m, PART_OBJECT_2.address, 0x0C0000)
+    let pad1_state = read_byte(mut m, PAD1_STATE.address)
+    m.charge(70 + 168 + 112)
+    if pad1_state & 0x20 != 0 {
+        write_long(mut m, PART_OBJECT_2.address, 0x100000)
+        m.charge(56 + 168)
+    } else {
+        m.charge(70)
+    }
+    let camera_dx = CAMERA_DX.read(mut m)
+    let camera_dy = CAMERA_DY.read(mut m)
+    let new_camera_dx = camera_dx | camera_dy
+    m.flags_move(new_camera_dx)
+    m.cpu.d[0].set_long(new_camera_dx)
+    m.charge(112 + 126)
+    if new_camera_dx != 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    m.sync(0x00FE46)?
+    let pad_override_flag = PAD_OVERRIDE_FLAG.read(mut m)
+    PAD_OVERRIDE_FLAG.write(mut m, pad_override_flag | 1)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.BLINK_MASK.write(mut m, object, 0x8C)
+    let player_object_place = PLAYER_OBJECT + 1
+    write_byte(mut m, player_object_place, 0x24)
+    m.cpu.a[2].set_long(SPAWN_RECORDS_00FBB4)
+    m.cpu.a[3].set_long(MENU_TEXT_TILES.address)
+    m.flags_add(state, 4)
+    m.flags_move(0x24u8)
+    m.charge(140 + 112 + 112 + 112 + 84 + 56 + 126)
+    m.call(code.TEXT_SPAWN_ROUTINE_65C_AT_70, 0x00FE6A)?
+    m.cpu.a[2].set_long(SPAWN_RECORDS_00FBB4)
+    m.charge(56 + 126)
+    m.call(code.TEXT_SPAWN_ROUTINE_65C_AT_70, 0x00FE72)?
+    let place_20 = m.cpu.a[6].long().wrapping_add(0x20)
+    write_word(mut m, place_20, 0xA0)
+    m.flags_move(0xA0u16)
+    m.charge(112 + 112)
+    m.rts()
+}

@@ -1,0 +1,62 @@
+namespace game
+
+pub fn scene_11_quake_and_spawn(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.d[0].set_byte(0x36)
+    m.flags_move(0x36u8)
+    m.charge(56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x0120CE)?
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    SCENE_FLAGS.write(mut m, scene_flags | 8)
+    CAMERA_Y_EFFECT_WORD.write(mut m, 4)
+    let at_a3 = m.cpu.a[3].long()
+    let item = read_byte(mut m, at_a3)
+    let at_a3_2 = at_a3.wrapping_add(1)
+    let item_2 = read_byte(mut m, at_a3_2)
+    let at_a3 = at_a3_2.wrapping_add(1)
+    let item_3 = read_word(mut m, at_a3)
+    let at_a3_3 = at_a3.wrapping_add(2)
+    let item_4 = read_word(mut m, at_a3_3)
+    m.cpu.d[3].set_word(item_3)
+    m.cpu.d[4].set_word(item_4)
+    m.cpu.d[5].set_long(item_2.to_u32())
+    m.cpu.d[6].set_byte(item)
+    m.cpu.a[3].set_long(at_a3_3.wrapping_add(2))
+    m.flags_move(item_4)
+    m.charge(140 + 112 + 56 + 28 + 56 + 56 + 56)
+    while true {
+        m.sync(0x0120E4)?
+        m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+        m.charge(56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x0120EE)?
+        if !m.cpu.z.is_set() {
+            let at_a6 = m.cpu.a[6].long()
+            write_word(mut m, at_a6, 0x018C)
+            let place_16 = at_a6.wrapping_add(0x16)
+            write_byte(mut m, place_16, 0)
+            let left_in_d6 = m.cpu.d[6].byte()
+            let place_2C = at_a6.wrapping_add(0x2C)
+            write_byte(mut m, place_2C, left_in_d6)
+            let left_in_d3 = m.cpu.d[3].word()
+            let place_20 = at_a6.wrapping_add(0x20)
+            write_word(mut m, place_20, left_in_d3)
+            let left_in_d4 = m.cpu.d[4].word()
+            let place_24 = at_a6.wrapping_add(0x24)
+            write_word(mut m, place_24, left_in_d4)
+            let left_in_d3 = m.cpu.d[3].word()
+            m.cpu.d[3].set_word(left_in_d3.wrapping_add(0x20))
+            m.flags_add(left_in_d3, 0x20)
+            m.charge(56 + 84 + 112 + 84 + 84 + 84 + 56)
+        } else {
+            m.charge(70)
+        }
+        let remaining = m.cpu.d[5].word().wrapping_sub(1)
+        m.cpu.d[5].set_word(remaining)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

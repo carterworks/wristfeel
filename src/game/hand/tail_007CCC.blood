@@ -1,0 +1,475 @@
+namespace game
+
+priv const LISTED_BY_DIFFICULTY_LEVEL_007CCC: u32 = 0x8120
+priv const X_BY_SCALED_007CCC: u32 = 0x7D92
+priv const LIST_FOR_DECOMPRESSOR_RUN_007CCC: u32 = 0x1FE8AC
+priv const LIST_FOR_VRAM_UPLOAD_TILES_007CCC: u32 = 0x7EBA
+priv const LIST_FOR_DECOMPRESSOR_RUN_2_007CCC: u32 = 0x1FE34E
+priv const LIST_FOR_VRAM_UPLOAD_TILES_2_007CCC: u32 = 0x7EC4
+priv const LIST_FOR_VRAM_UPLOAD_TILES_3_007CCC: u32 = 0x7ED0
+priv const LIST_FOR_VRAM_UPLOAD_TILES_4_007CCC: u32 = 0x7EF4
+priv const LIST_FOR_VRAM_UPLOAD_TILES_5_007CCC: u32 = 0x7F02
+priv const LIST_FOR_COPY_WORDS_007CCC: u32 = 0x01EEB6
+priv const LISTED_BY_SCENE_ID_007CCC: u32 = 0x814E
+
+pub fn level_init_player_health(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+    let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+    let new_low_byte_of_vdp_register_shadow = vdp_register_shadow_02.to_u8() & 0xBF
+    m.cpu.d[0].set_word(vdp_register_shadow_02)
+    m.cpu.d[0].set_byte(new_low_byte_of_vdp_register_shadow)
+    m.cpu.a[6].set_long(VDP_CONTROL.address)
+    m.flags_move(new_low_byte_of_vdp_register_shadow)
+    m.charge(84 + 84 + 56)
+    m.sync(0x007CDA)?
+    let low_byte_of_vdp_register_shadow = m.cpu.d[0].word()
+    VDP_CONTROL.write_word(mut m, low_byte_of_vdp_register_shadow)
+    m.flags_move(low_byte_of_vdp_register_shadow)
+    m.charge(56 + 126)
+    m.call(code.LEVEL_RAMCODE_LOAD, 0x007CE0)?
+    LEVEL_EXIT_REQUEST.write(mut m, 0)
+    let difficulty_level = DIFFICULTY_LEVEL.read(mut m)
+    m.flags_move(difficulty_level)
+    m.charge(140 + 84)
+    if difficulty_level == 0 {
+        m.charge(70)
+        return level_init_default_health(mut m)?
+    }
+    let password_flags = PASSWORD_FLAGS.read(mut m)
+    m.cpu.z.set(password_flags & 0x40 == 0)
+    m.charge(84 + 112)
+    if password_flags & 0x40 == 0 {
+        m.charge(70)
+        return level_init_default_health(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x007CF8)?
+    let health_before_bonus_act = HEALTH_BEFORE_BONUS_ACT.read(mut m)
+    m.flags_move(health_before_bonus_act)
+    m.cpu.d[0].set_byte(health_before_bonus_act)
+    m.charge(84)
+    if health_before_bonus_act == 0 {
+        m.charge(70)
+        return level_init_default_health(mut m)?
+    }
+    player_object_layout.HEALTH.write(mut m, PLAYER_OBJECT, health_before_bonus_act)
+    let level_init_variant = LEVEL_INIT_VARIANT.read(mut m)
+    m.flags_cmp(level_init_variant, 0xFE)
+    m.charge(56 + 84 + 70 + 112)
+    if level_init_variant == 0xFE {
+        let difficulty_level = DIFFICULTY_LEVEL.read(mut m)
+        let saved_player_health = SAVED_PLAYER_HEALTH.read(mut m)
+        let at_a2 = LISTED_BY_DIFFICULTY_LEVEL_007CCC
+        let entry = at_a2.wrapping_add(sign_extended(difficulty_level.to_u16()))
+        let listed = read_byte(mut m, entry)
+        m.flags_cmp(saved_player_health, listed)
+        m.cpu.d[0].set_long(difficulty_level.to_u32())
+        m.cpu.d[1].set_byte(saved_player_health)
+        m.cpu.a[2].set_long(at_a2)
+        m.charge(84 + 28 + 84 + 56 + 84 + 98)
+        if saved_player_health.to_i8() > listed.to_i8() {
+            player_object_layout.HEALTH.write(mut m, PLAYER_OBJECT, saved_player_health)
+            m.flags_move(saved_player_health)
+            m.charge(56 + 84)
+        } else {
+            m.charge(70)
+        }
+        m.sync(0x007D36)?
+        let scene_id = SCENE_ID.read(mut m)
+        m.cpu.d[0].set_long(scene_id.to_u32())
+        m.charge(28 + 84 + 56)
+        if scene_id == 9 {
+            m.cpu.a[1].set_long(short_address(SAVED_CAMERA_FOLLOW_STEP_LIMIT.address))
+            m.charge(56 + 56)
+        } else {
+            m.charge(70)
+        }
+        m.charge(56)
+        if scene_id == 0x0F {
+            PLAYER_CONTROL_MODE.write(mut m, 0xFF)
+            m.charge(84 + 112)
+        } else {
+            m.charge(70)
+        }
+        m.charge(56)
+        if scene_id.to_i8() > 0x15 {
+            m.cpu.d[0].set_long(0x10)
+            m.charge(56 + 28)
+        } else {
+            m.charge(70)
+        }
+        let value = m.cpu.d[0].word()
+        let scaled = value << 3
+        m.cpu.d[0].set_word(scaled)
+        m.flags_move(scaled)
+        m.cpu.c.set(value >> 13 & 1 != 0)
+        m.cpu.v.set(scaled.to_i16() >> 3 != value.to_i16())
+        m.cpu.x.set(value >> 13 & 1 != 0)
+        m.charge(42 + 42)
+        m.sync(0x007D5E)?
+        let at_a3 = X_BY_SCALED_007CCC.wrapping_add(sign_extended(scaled))
+        let item = read_word(mut m, at_a3)
+        player_object_layout.X.write(mut m, PLAYER_OBJECT, item)
+        let at_a3_2 = at_a3.wrapping_add(2)
+        let item = read_word(mut m, at_a3_2)
+        player_object_layout.Y.write(mut m, PLAYER_OBJECT, item)
+        let at_a3 = at_a3_2.wrapping_add(2)
+        let item = read_word(mut m, at_a3)
+        let at_a3_3 = at_a3.wrapping_add(2)
+        let first_word = read_word(mut m, at_a3_3)
+        write_word(mut m, CAMERA_X.address, item)
+        CAMERA_PREVIOUS_X.write(mut m, item)
+        write_word(mut m, CAMERA_Y.address, first_word)
+        CAMERA_PREVIOUS_Y.write(mut m, first_word)
+        write_word(mut m, PLANE_B_Y.address, 0)
+        PLANE_B_PREVIOUS_Y.write(mut m, 0)
+        m.cpu.d[1].set_word(item)
+        m.cpu.d[2].set_word(first_word)
+        m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+        m.cpu.a[3].set_long(at_a3_3)
+        m.flags_move(0u16)
+        m.charge(84 + 56 + 112 + 112 + 56 + 56 + 84 + 84 + 84 + 84 + 112 + 112 + 70)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x007E1A)?
+    m.charge(140)
+    m.call(code.LEVEL_PARAMETERS_INIT, 0x007E20)?
+    let password_flags = PASSWORD_FLAGS.read(mut m)
+    m.charge(112)
+    if password_flags & 2 != 0 {
+        LEVEL_EXIT_REQUEST.write(mut m, 0xFF)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    let game_mode = GAME_MODE.read(mut m)
+    m.flags_cmp(game_mode, 0x4C)
+    m.charge(112)
+    if game_mode == 0x4C {
+        m.cpu.a[0].set_long(LIST_FOR_DECOMPRESSOR_RUN_007CCC)
+        m.cpu.a[1].set_long(LEVEL_BLOCK_TILES)
+        m.charge(84 + 84 + 84 + 140)
+        m.call(code.DECOMPRESSOR_RUN, 0x007E4C)?
+        m.sync(0x007E4C)?
+        VDP_CONTROL.write_long(mut m, 0x4200_0000)
+        m.cpu.d[6].set_long(2)
+        m.cpu.a[1].set_long(LEVEL_BLOCK_TILES)
+        m.cpu.a[2].set_long(LIST_FOR_VRAM_UPLOAD_TILES_007CCC)
+        m.flags_move(2u32)
+        m.charge(196 + 84 + 84 + 28 + 140)
+        m.call(code.VRAM_UPLOAD_TILES, 0x007E6A)?
+        m.cpu.a[0].set_long(LIST_FOR_DECOMPRESSOR_RUN_2_007CCC)
+        m.cpu.a[1].set_long(LEVEL_BLOCK_TILES)
+        m.charge(84 + 84 + 140)
+        m.call(code.DECOMPRESSOR_RUN, 0x007E7C)?
+        m.sync(0x007E7C)?
+        VDP_CONTROL.write_long(mut m, 0x5100_0000)
+        let game_option_flags = GAME_OPTION_FLAGS.read(mut m)
+        m.cpu.a[1].set_long(LEVEL_BLOCK_TILES)
+        m.cpu.a[2].set_long(LIST_FOR_VRAM_UPLOAD_TILES_2_007CCC)
+        m.charge(196 + 84 + 84 + 112)
+        if game_option_flags & 2 != 0 {
+            m.cpu.a[2].set_long(LIST_FOR_VRAM_UPLOAD_TILES_3_007CCC)
+            m.charge(84 + 84)
+        } else {
+            m.charge(70)
+        }
+        m.cpu.d[6].set_long(1)
+        m.flags_move(1u32)
+        m.charge(28 + 140)
+        m.call(code.VRAM_UPLOAD_TILES, 0x007EAA)?
+        player_object_layout.HEALTH.write(mut m, PLAYER_OBJECT, 4)
+        LIVES_REMAINING.write(mut m, 4)
+        m.flags_move(4u8)
+        m.charge(112 + 112 + 70)
+    } else {
+        m.cpu.a[0].set_long(LIST_FOR_DECOMPRESSOR_RUN_2_007CCC)
+        m.cpu.a[1].set_long(LEVEL_BLOCK_TILES)
+        m.charge(70 + 84 + 84 + 140)
+        m.call(code.DECOMPRESSOR_RUN, 0x007F1A)?
+        let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+        let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+        m.cpu.d[4].set_word(vdp_register_shadow_02)
+        let vdp_register_shadow_02_3 = m.cpu.d[4].long()
+        let new_vdp_register_shadow_02 = vdp_register_shadow_02_3 | 0x10
+        m.cpu.d[4].set_long(new_vdp_register_shadow_02)
+        m.cpu.a[6].set_long(VDP_CONTROL.address)
+        m.flags_move(vdp_register_shadow_02)
+        m.cpu.z.set(vdp_register_shadow_02_3 & 0x10 == 0)
+        m.charge(84 + 84 + 70)
+        m.sync(0x007F28)?
+        let wide_vdp_register_shadow = new_vdp_register_shadow_02.to_u16()
+        VDP_CONTROL.write_word(mut m, wide_vdp_register_shadow)
+        m.flags_move(wide_vdp_register_shadow)
+        let status = m.status()
+        let place_before = m.cpu.a[7].long().wrapping_sub(2)
+        write_word(mut m, place_before, status)
+        m.cpu.a[7].set_long(place_before)
+        m.charge(56 + 98)
+        m.sync(0x007F2C)?
+        m.charge(140)
+        m.set_status(m.status() | 0x0700, 0x007F30)?
+        m.sync(0x007F30)?
+        Z80_BUS_CONTROL.write_word(mut m, 0x0100)
+        m.flags_move(0x0100u16)
+        m.charge(140)
+        while true {
+            m.sync(0x007F38)?
+            let z80_bus_control = Z80_BUS_CONTROL.read_byte(mut m)
+            m.cpu.z.set(z80_bus_control & 1 == 0)
+            m.charge(140)
+            if z80_bus_control & 1 != 0 {
+                m.charge(70)
+                continue
+            }
+            m.charge(56)
+            break
+        }
+        m.sync(0x007F42)?
+        let at_a6 = m.cpu.a[6].long()
+        write_port_long(mut m, at_a6, 0x9401_9340)
+        m.flags_move(0x9401_9340u32)
+        m.charge(140)
+        m.sync(0x007F48)?
+        write_port_long(mut m, at_a6, 0x9680_9500)
+        m.flags_move(0x9680_9500u32)
+        m.charge(140)
+        m.sync(0x007F4E)?
+        write_port_word(mut m, at_a6, 0x977F)
+        m.flags_move(0x977Fu16)
+        m.charge(84)
+        m.sync(0x007F52)?
+        write_port_word(mut m, at_a6, 0x4020)
+        let place_before = m.cpu.a[7].long().wrapping_sub(2)
+        write_word(mut m, place_before, 0x80)
+        m.cpu.a[7].set_long(place_before)
+        m.flags_move(0x80u16)
+        m.charge(84 + 84)
+        while true {
+            m.sync(0x007F5A)?
+            let z80_bus_control = Z80_BUS_CONTROL.read_byte(mut m)
+            m.cpu.z.set(z80_bus_control & 1 == 0)
+            m.charge(140)
+            if z80_bus_control & 1 != 0 {
+                m.charge(70)
+                continue
+            }
+            m.charge(56)
+            break
+        }
+        m.sync(0x007F64)?
+        let at_a7 = m.cpu.a[7].long()
+        let saved = read_word(mut m, at_a7)
+        let at_a6 = m.cpu.a[6].long()
+        write_port_word(mut m, at_a6, saved)
+        m.cpu.a[7].set_long(at_a7.wrapping_add(2))
+        m.flags_move(saved)
+        m.charge(84)
+        m.sync(0x007F66)?
+        Z80_BUS_CONTROL.write_word(mut m, 0)
+        m.flags_move(0u16)
+        m.charge(140)
+        m.sync(0x007F6E)?
+        let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+        let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+        write_port_word(mut m, at_a6, vdp_register_shadow_02)
+        m.flags_move(vdp_register_shadow_02)
+        m.charge(112)
+        m.sync(0x007F72)?
+        write_port_long(mut m, at_a6, 0x4020_0000)
+        m.flags_move(0x4020_0000u32)
+        m.charge(140)
+        m.sync(0x007F78)?
+        let level_block_tiles = read_word(mut m, LEVEL_BLOCK_TILES)
+        let port = at_a6.wrapping_add(0xFFFF_FFFC)
+        write_port_word(mut m, port, level_block_tiles)
+        m.flags_move(level_block_tiles)
+        m.charge(168)
+        m.sync(0x007F80)?
+        let at_a7_2 = at_a7.wrapping_add(2)
+        let saved = read_word(mut m, at_a7_2)
+        m.cpu.a[7].set_long(at_a7_2.wrapping_add(2))
+        m.charge(112)
+        m.set_status(saved, 0x007F82)?
+        m.sync(0x007F82)?
+        m.cpu.a[0].set_long(LIST_FOR_DECOMPRESSOR_RUN_2_007CCC)
+        m.cpu.a[1].set_long(LEVEL_BLOCK_TILES)
+        m.charge(84 + 84 + 140)
+        m.call(code.DECOMPRESSOR_RUN, 0x007F94)?
+        m.sync(0x007F94)?
+        VDP_CONTROL.write_long(mut m, 0x42A0_0000)
+        m.cpu.d[6].set_long(1)
+        m.cpu.a[1].set_long(LEVEL_BLOCK_TILES)
+        m.cpu.a[2].set_long(LIST_FOR_VRAM_UPLOAD_TILES_4_007CCC)
+        m.flags_move(1u32)
+        m.charge(196 + 84 + 84 + 28 + 140)
+        m.call(code.VRAM_UPLOAD_TILES, 0x007FB2)?
+        m.sync(0x007FB2)?
+        VDP_CONTROL.write_long(mut m, 0x45E0_0000)
+        m.cpu.d[6].set_long(1)
+        m.cpu.a[1].set_long(LEVEL_BLOCK_TILES)
+        m.cpu.a[2].set_long(LIST_FOR_VRAM_UPLOAD_TILES_5_007CCC)
+        m.flags_move(1u32)
+        m.charge(196 + 84 + 84 + 28 + 140)
+        m.call(code.VRAM_UPLOAD_TILES, 0x007FD0)?
+    }
+    m.charge(140)
+    m.call(code.LEVEL_STREAM_UNPACK, 0x007FD6)?
+    m.charge(126)
+    m.call(code.LEVEL_GRAPHICS_LOAD_TILES, 0x007FDA)?
+    m.cpu.d[7].set_long(0x0F)
+    m.cpu.a[1].set_long(LIST_FOR_COPY_WORDS_007CCC)
+    m.cpu.a[2].set_long(short_address(PALETTE_BUFFER).wrapping_add(0x40))
+    m.flags_move(0x0Fu32)
+    m.charge(84 + 56 + 28 + 126)
+    m.call(code.COPY_WORDS, 0x007FEA)?
+    OBJECT_SCREEN_OFFSET_ENABLED.write(mut m, 0)
+    m.flags_move(0u8)
+    m.charge(140 + 140)
+    m.call(code.LEVEL_OBJECT_POOL_INIT, 0x007FF8)?
+    m.cpu.a[1].set_long(short_address(object_list_heads_layout.ROUTINE_B8_LIST.of(OBJECT_LIST_HEADS)))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x008002)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0xB8)
+    m.cpu.a[1].set_long(short_address(object_list_heads_layout.ROUTINE_BC_LIST.of(OBJECT_LIST_HEADS)))
+    m.flags_move(0xB8u16)
+    m.charge(84 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x008010)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0xBC)
+    let game_mode = GAME_MODE.read(mut m)
+    m.flags_cmp(game_mode, 0x4C)
+    m.charge(84 + 112)
+    if game_mode != 0x4C {
+        m.charge(84 + 140)
+        m.call(code.OBJECT_ALLOC, 0x008024)?
+        let at_a6_2 = m.cpu.a[6].long()
+        write_word(mut m, at_a6_2, 0xC0)
+        m.flags_move(0xC0u16)
+        m.charge(84)
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_ALLOC, 0x00802E)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0xC4)
+    let place_17 = at_a6.wrapping_add(0x17)
+    write_byte(mut m, place_17, 1)
+    m.flags_move(1u8)
+    m.charge(84 + 112 + 140)
+    m.call(code.OBJECT_ALLOC, 0x00803E)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0xC4)
+    let place_17 = at_a6.wrapping_add(0x17)
+    write_byte(mut m, place_17, 2)
+    m.flags_move(2u8)
+    m.charge(84 + 112 + 140)
+    m.call(code.OBJECT_ALLOC, 0x00804E)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0xC4)
+    let place_17 = at_a6.wrapping_add(0x17)
+    write_byte(mut m, place_17, 3)
+    m.flags_move(3u8)
+    m.charge(84 + 112 + 140)
+    m.call(code.OBJECT_ALLOC, 0x00805E)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0xC4)
+    let place_17 = at_a6.wrapping_add(0x17)
+    write_byte(mut m, place_17, 4)
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.flags_move(4u8)
+    m.charge(84 + 112 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x008072)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0xAC)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x07B4)
+    let scene_id = SCENE_ID.read(mut m)
+    let bit = scene_id & 31
+    let mask = 1u32 << bit
+    m.cpu.d[1].set_long(0x2038)
+    let value = m.cpu.d[1].long()
+    m.flags_move(0x2038u32)
+    m.cpu.z.set(value & mask == 0)
+    m.cpu.d[2].set_long(scene_id.to_u32())
+    m.charge(84 + 112 + 28 + 84 + 84 + 42)
+    if value & mask != 0 {
+        m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+        m.charge(56 + 56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x008096)?
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, 0x0604)
+        m.flags_move(0x0604u16)
+        m.charge(84)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.LEVEL_OBJECT_SPAWN_SCRIPTS, 0x00809E)?
+    m.charge(140)
+    m.call(code.PLANE_REFRESH, 0x0080A4)?
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, camera_x)
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    let new_x = x.wrapping_sub(0x8C)
+    write_word(mut m, CAMERA_X.address, new_x)
+    m.cpu.d[0].set_word(new_x)
+    m.cpu.a[7].set_long(place_before)
+    m.flags_sub(x, 0x8C)
+    m.flags_move(new_x)
+    m.charge(112 + 84 + 56 + 84 + 140)
+    m.call(code.LEVEL_OBJECT_STREAM_SPAWN, 0x0080BA)?
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_word(mut m, at_a7)
+    write_word(mut m, CAMERA_X.address, saved)
+    let scene_skip_done = SCENE_SKIP_DONE.read(mut m)
+    m.flags_move(scene_skip_done)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(2))
+    m.charge(112 + 84)
+    if scene_skip_done == 0 {
+        m.charge(56 + 126)
+        m.call(code.LEVEL_SOUND_INIT, 0x0080C8)?
+    } else {
+        m.charge(70)
+    }
+    SCENE_PHASE.write(mut m, 4)
+    write_long(mut m, PALETTE_FADE_MASK, 0)
+    let palette_fade_mask_place = PALETTE_FADE_MASK + 4
+    write_long(mut m, palette_fade_mask_place, 0)
+    PALETTE_FADE_LEVEL.write(mut m, 0)
+    m.flags_move(0u16)
+    m.charge(112 + 168 + 168 + 112 + 140)
+    m.call(code.PALETTE_SAVE_AND_CLEAR, 0x0080E0)?
+    let scene_id = SCENE_ID.read(mut m)
+    let entry = LISTED_BY_SCENE_ID_007CCC.wrapping_add(sign_extended(scene_id.to_u16()))
+    let listed = read_byte(mut m, entry)
+    m.flags_move(listed)
+    m.cpu.d[0].set_long(listed.to_u32())
+    m.charge(28 + 84 + 98)
+    if listed != 0 {
+        m.charge(56 + 140)
+        m.call(code.HINT_PALETTE_SAVE_AND_CLEAR, 0x0080F2)?
+    } else {
+        m.charge(70)
+    }
+    HUD_REFRESH_REQUEST.write(mut m, 1)
+    HUD_REDRAW_FLAG.write(mut m, 1)
+    m.flags_move(1u8)
+    m.charge(112 + 112 + 126)
+    m.call(code.HINT_TABLE_INSTALL, 0x008102)?
+    SCENE_SKIP_DONE.write(mut m, 0)
+    FRAME_COUNTER.write(mut m, 0)
+    SCENE_RELOAD_LIMIT.write(mut m, 0)
+    m.flags_move(0u8)
+    m.charge(112 + 112 + 140 + 126)
+    m.call(code.DEMO_INPUT_RESET, 0x008118)?
+    let pad_override_flag = PAD_OVERRIDE_FLAG.read(mut m)
+    PAD_OVERRIDE_FLAG.write(mut m, pad_override_flag | 1)
+    m.cpu.z.set(pad_override_flag & 1 == 0)
+    m.charge(140 + 112)
+    m.rts()
+}

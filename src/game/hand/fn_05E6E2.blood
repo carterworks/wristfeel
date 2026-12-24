@@ -1,0 +1,163 @@
+namespace game
+
+priv const SCRIPT_05E6E2: u32 = 0x05E7F6
+priv const SPAWN_RECORDS_05E6E2: u32 = 0x05E83A
+priv const SPAWN_RECORDS_2_05E6E2: u32 = 0x05E818
+
+pub fn password_check_flags(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05E6E2)?
+
+    let score = SCORE.read(mut m)
+    let password_flags = PASSWORD_FLAGS.read(mut m)
+    m.flags_add(score, 0x1388)
+    m.cpu.z.set(password_flags & 2 == 0)
+    m.cpu.d[0].set_long(score.wrapping_add(0x1388))
+    m.charge(112 + 112 + 112)
+    if password_flags & 2 == 0 {
+        m.cpu.d[7].set_long(1)
+        m.cpu.a[3].set_long(short_address(SCENE_PROGRESS_FLAGS).wrapping_add(0x13))
+        m.flags_move(1u32)
+        m.charge(56 + 56 + 28)
+        while true {
+            m.sync(0x05E6FA)?
+            let at_a3 = m.cpu.a[3].long()
+            let item = read_byte(mut m, at_a3)
+            m.cpu.d[1].set_byte(item)
+            let item_2 = m.cpu.d[1].long()
+            m.cpu.a[3].set_long(at_a3.wrapping_add(1))
+            m.charge(56 + 70)
+            if item_2 & 2 != 0 {
+                let score = m.cpu.d[0].long()
+                m.cpu.d[0].set_long(score.wrapping_add(0x0FA0))
+                m.flags_add(score, 0x0FA0)
+                m.charge(56 + 112)
+            } else {
+                m.flags_move(item)
+                m.charge(70)
+            }
+            let item = m.cpu.d[1].long()
+            m.charge(70)
+            if item & 4 != 0 {
+                let score = m.cpu.d[0].long()
+                m.cpu.d[0].set_long(score.wrapping_add(0x03E8))
+                m.flags_add(score, 0x03E8)
+                m.charge(56 + 112)
+            } else {
+                m.cpu.z.set(item & 4 == 0)
+                m.charge(70)
+            }
+            let remaining = m.cpu.d[7].word().wrapping_sub(1)
+            m.cpu.d[7].set_word(remaining)
+            if remaining != 0xFFFF {
+                m.charge(70)
+                continue
+            }
+            m.charge(98)
+            break
+        }
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x05E718)?
+    SCORE.write(mut m, m.cpu.d[0].long())
+    let score = SCORE.read(mut m)
+    let best_score = BEST_SCORE.read(mut m)
+    m.flags_cmp(score, best_score)
+    m.cpu.d[0].set_long(score)
+    m.charge(112 + 112 + 126)
+    if score.to_i32() >= best_score.to_i32() {
+        m.charge(56)
+        m.sync(0x05E726)?
+        BEST_SCORE.write(mut m, score)
+        m.charge(112)
+    } else {
+        m.charge(70)
+    }
+    let best_score_alternate = BEST_SCORE_ALTERNATE.read(mut m)
+    m.charge(126)
+    if score.to_i32() <= best_score_alternate.to_i32() {
+        BEST_SCORE_ALTERNATE.write(mut m, score)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    LEVEL_SPAWN_STATE.write(mut m, 0)
+    m.cpu.a[4].set_long(SCRIPT_05E6E2)
+    m.flags_move(0u8)
+    m.charge(112 + 56 + 126)
+    m.call(code.TEXT_OBJECT_FROM_DESCRIPTOR_AFTER_STRING, 0x05E742)?
+    let score = SCORE.read(mut m)
+    m.cpu.d[0].set_long(score)
+    m.cpu.d[4].set_long(0)
+    m.cpu.d[5].set_word(0x2780)
+    m.cpu.d[6].set_word(1)
+    m.cpu.d[7].set_long(6)
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS).wrapping_add(2))
+    m.cpu.a[3].set_long(SCORE_TEXT_TILES.address)
+    m.flags_move(score)
+    m.charge(56 + 84 + 56 + 56 + 28 + 28 + 112 + 140)
+    m.call(code.TEXT_DRAW_REQUEST, 0x05E762)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x5C)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 | 8)
+    let place_05 = at_a6.wrapping_add(5)
+    write_byte(mut m, place_05, 0)
+    let place_18 = at_a6.wrapping_add(0x18)
+    write_word(mut m, place_18, 0x20)
+    let place_42 = at_a6.wrapping_add(0x42)
+    write_word(mut m, place_42, 0)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, 0xA1)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, 0x74)
+    let place_3A = at_a6.wrapping_add(0x3A)
+    write_word(mut m, place_3A, 0xE68D)
+    let difficulty_level = DIFFICULTY_LEVEL.read(mut m)
+    m.flags_cmp(difficulty_level, 1)
+    m.charge(84 + 140 + 112 + 112 + 112 + 112 + 112 + 112 + 112)
+    if difficulty_level != 1 {
+        m.charge(84)
+        m.sync(0x05E79A)?
+        let difficulty_level = DIFFICULTY_LEVEL.read(mut m)
+        m.flags_cmp(difficulty_level, 2)
+        m.charge(112)
+        if difficulty_level != 2 {
+            m.charge(84 + 112)
+            return m.rts()
+        }
+        m.cpu.a[2].set_long(SPAWN_RECORDS_05E6E2)
+        m.charge(70 + 84 + 70)
+    } else {
+        m.charge(70)
+        m.sync(0x05E7B0)?
+        m.cpu.a[2].set_long(SPAWN_RECORDS_2_05E6E2)
+        m.charge(84)
+    }
+    m.cpu.d[5].set_word(0x241B)
+    m.cpu.d[6].set_word(5)
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS).wrapping_add(2))
+    m.cpu.a[3].set_long(short_address(HINT_PALETTE_BUFFER))
+    m.flags_move(5u16)
+    m.charge(56 + 56 + 56 + 56 + 140)
+    m.call(code.TEXT_OBJECT_SPAWN, 0x05E7CC)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x5C)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 | 8)
+    let place_3A = at_a6.wrapping_add(0x3A)
+    write_word(mut m, place_3A, 0xE68D)
+    let place_18 = at_a6.wrapping_add(0x18)
+    write_word(mut m, place_18, 0)
+    let place_42 = at_a6.wrapping_add(0x42)
+    write_word(mut m, place_42, 0)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, 0xA0)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, 0x10)
+    m.flags_move(0x10u16)
+    m.charge(84 + 140 + 112 + 112 + 112 + 112 + 112 + 112)
+    m.rts()
+}

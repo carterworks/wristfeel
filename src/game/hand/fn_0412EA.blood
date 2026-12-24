@@ -1,0 +1,64 @@
+namespace game
+
+pub fn routine_538_spawn(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0412EA)?
+
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x0412F4)?
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0538)
+    let place_08 = at_a6.wrapping_add(8)
+    write_long(mut m, place_08, 0x1FC740)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x63DC)
+    let place_05 = at_a6.wrapping_add(5)
+    write_byte(mut m, place_05, 6)
+    let place_06 = at_a6.wrapping_add(6)
+    write_word(mut m, place_06, 0)
+    let place_0D = at_a6.wrapping_add(0x0D)
+    write_byte(mut m, place_0D, 0)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 & 0xFD)
+    m.flags_move(0u8)
+    m.cpu.z.set(byte_02 & 2 == 0)
+    m.charge(84 + 84 + 168 + 112 + 112 + 112 + 112 + 140)
+    m.sync(0x041322)?
+    let place_2E = at_a6.wrapping_add(0x2E)
+    write_word(mut m, place_2E, 0x3C)
+    LEVEL_PAN_MODE.write(mut m, 1)
+    ORBIT_RADIUS.write(mut m, 0x10)
+    LEVEL_PAN_SPEED.write(mut m, 1)
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    m.flags_cmp(x, 0x0100)
+    m.cpu.d[0].set_word(0x0160)
+    m.cpu.d[1].set_word(0x38)
+    m.charge(112 + 140 + 112 + 56 + 56 + 140 + 112)
+    if x.to_i16() > 0x0100 {
+        LEVEL_PAN_SPEED.write(mut m, 0xFFFF)
+        m.cpu.d[0].set_word(0xA0)
+        m.flags_move(0xFFFFu16)
+        m.charge(56 + 56 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x04135A)?
+    let value = m.cpu.d[0].word()
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, value)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, 0x38)
+    LEVEL_PAN_TARGET_X.write(mut m, m.cpu.d[0].word())
+    LEVEL_PAN_TARGET_Y.write(mut m, 0x38)
+    m.cpu.d[0].set_byte(0x42)
+    m.flags_move(0x42u8)
+    m.charge(84 + 84 + 112 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x041378)?
+    m.charge(112)
+    m.rts()
+}

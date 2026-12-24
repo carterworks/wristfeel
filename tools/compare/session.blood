@@ -106,8 +106,11 @@ priv fn Session.compare_all(
         say("only $valid valid generated states after $attempts attempts $cap")
         fail Refused { reason: "not_enough_valid_states" }
     }
-    let Summary { insns, edges, rarest_edge, declared } = s.coverage.report(s.runner.case)?
+    let Summary { insns, edges, rarest_edge, declared, gaps } = s.coverage.report(s.runner.case)?
     s.coverage.report_perturbed()?
+    if !gaps.is_empty() {
+        fail Refused { reason: "coverage gaps=${std.text.join([hex6(address) for address in gaps], ",")}" }
+    }
     s.coverage.report_counters(s.runner.case)
     let insns_total = s.runner.case.insns.len()
     let edges_total = s.runner.case.edges.len()

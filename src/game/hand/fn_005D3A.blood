@@ -1,0 +1,110 @@
+namespace game
+
+priv const LISTED_BY_INDEX_005D3A: u32 = 0x5DA0
+
+pub fn text_render_to_vram(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x005D3A)?
+
+    m.charge(126)
+    m.call(code.VDP_ADDRESS_COMMAND, 0x005D3E)?
+    let at_a5 = VDP_DATA.address
+    let scene_parameters_place = SCENE_PARAMETERS + 0x0A
+    let scene_parameters_0A = read_word(mut m, scene_parameters_place)
+    let wide_scene_parameters_0a = scene_parameters_0A.to_u32()
+    let swapped = wide_scene_parameters_0a << 16 | wide_scene_parameters_0a >> 16
+    m.cpu.d[5].set_long(swapped)
+    m.cpu.a[5].set_long(VDP_DATA.address)
+    m.cpu.a[6].set_long(at_a5.wrapping_add(4))
+    m.flags_move(swapped)
+    m.charge(84 + 56 + 28 + 84 + 28)
+    while true {
+        m.sync(0x005D50)?
+        let left_in_d0 = m.cpu.d[0].long()
+        let at_a6 = m.cpu.a[6].long()
+        write_port_long(mut m, at_a6, left_in_d0)
+        m.flags_move(left_in_d0)
+        m.charge(84)
+        while true {
+            m.sync(0x005D52)?
+            let at_a1 = m.cpu.a[1].long()
+            let item = read_byte(mut m, at_a1)
+            m.flags_cmp(item, 0xFF)
+            m.cpu.d[4].set_long(item.to_u32())
+            m.cpu.a[1].set_long(at_a1.wrapping_add(1))
+            m.charge(28 + 56 + 56)
+            if item == 0xFF {
+                m.charge(70 + 112)
+                return m.rts()
+            }
+            m.charge(56 + 56)
+            if item == 0xFE {
+                m.charge(70)
+                break
+            }
+            m.charge(56 + 56)
+            if item == 0xFD {
+                let at_a1_2 = at_a1.wrapping_add(1)
+                let item_2 = read_byte(mut m, at_a1_2)
+                let left_in_d1 = m.cpu.d[1].word()
+                m.cpu.d[4].set_long(left_in_d1.wrapping_add(0).to_u32())
+                m.cpu.d[7].set_long(item_2.to_u32())
+                m.cpu.a[1].set_long(at_a1_2.wrapping_add(1))
+                m.flags_add(0u16, left_in_d1)
+                m.charge(70 + 28 + 56 + 28 + 28)
+                while true {
+                    m.sync(0x005D8A)?
+                    let left_in_d1 = m.cpu.d[4].word()
+                    let at_a5 = m.cpu.a[5].long()
+                    write_port_word(mut m, at_a5, left_in_d1)
+                    let remaining = m.cpu.d[7].word().wrapping_sub(1)
+                    m.flags_move(left_in_d1)
+                    m.cpu.d[7].set_word(remaining)
+                    m.charge(56)
+                    if remaining != 0xFFFF {
+                        m.charge(70)
+                        continue
+                    }
+                    m.charge(98)
+                    break
+                }
+                m.charge(70)
+                continue
+            }
+            m.charge(56 + 56)
+            if item != 0xFC {
+                let entry = LISTED_BY_INDEX_005D3A.wrapping_add(sign_extended(item.wrapping_sub(0x20).to_u16()))
+                let listed = read_byte(mut m, entry)
+                let left_in_d1 = m.cpu.d[1].word()
+                let wide_listed = listed.to_u16()
+                let new_listed = wide_listed.wrapping_add(left_in_d1)
+                m.cpu.d[4].set_long(new_listed.to_u32())
+                m.flags_add(wide_listed, left_in_d1)
+                m.charge(56 + 56 + 98 + 28)
+                m.sync(0x005D78)?
+                let at_a5 = m.cpu.a[5].long()
+                write_port_word(mut m, at_a5, new_listed)
+                m.flags_move(new_listed)
+                m.charge(56 + 70)
+                continue
+            }
+            let at_a1_3 = at_a1.wrapping_add(1)
+            let item = read_byte(mut m, at_a1_3)
+            let wide_item = item.to_u16()
+            let rotated = wide_item >> 3 | wide_item << 13
+            let new_left_in_d1 = m.cpu.d[1].word() & 0x9FFF
+            let new_left_in_d1_3 = new_left_in_d1 | rotated
+            m.cpu.d[1].set_word(new_left_in_d1_3)
+            m.cpu.d[4].set_long(rotated.to_u32())
+            m.cpu.a[1].set_long(at_a1_3.wrapping_add(1))
+            m.flags_move(new_left_in_d1_3)
+            m.charge(70 + 28 + 56 + 42 + 42 + 56 + 28 + 70)
+        }
+        let swapped = m.cpu.d[5].long()
+        let left_in_d0 = m.cpu.d[0].long()
+        m.cpu.d[0].set_long(left_in_d0.wrapping_add(swapped))
+        m.flags_add(left_in_d0, swapped)
+        m.charge(56 + 70)
+    }
+    m.charge(112)
+    m.rts()
+}
