@@ -86,21 +86,31 @@ priv fn Drafter.tails(drafter: Drafter, leaf: dev.verify.Leaf) -> Set<i64> {
     tails
 }
 
-/// Sync points for the function: those of the functions that it shares code with, where it does.
-priv fn Drafter.sync_points(drafter: Drafter, leaf: dev.verify.Leaf) -> Vec<i64> fails { dev.Failure } {
-    let required: Set<i64> = []
+/// Sync points for the function: those in `needed`, and those of the functions that it shares code with, where it does.
+priv fn Drafter.sync_points(
+    drafter: Drafter, leaf: dev.verify.Leaf, needed: Set<i64>,
+) -> Vec<i64> fails { dev.Failure } {
+    let required = needed.clone()
     let forbidden: Set<i64> = []
     for insn in leaf.body.insns {
+        let writes_status = translator.writes_sr(insn)
+        if writes_status || drafter.checkable.ports.sites.contains(insn.addr) { required.insert(insn.addr) }
+        if writes_status && leaf.contains(insn.next_addr()) { required.insert(insn.next_addr()) }
         for owner in drafter.owners_of(insn.addr) {
             let points = drafter.sync.get_view(owner) ?? continue
             let is_point = owner == insn.addr || points.contains(insn.addr)
             if is_point { required.insert(insn.addr) } else { forbidden.insert(insn.addr) }
         }
     }
+    for address in required.items_view() {
+        if !forbidden.contains(address) { continue }
+        fail dev.Failure { message: "${translator.hex06(address)} must be a sync point of what shares it too" }
+    }
     dev.verify.chosen_points(leaf, drafter.original.program, required, forbidden)?
 }
 
-/// Writes the file that starts at `start`. Code that would be in it twice becomes another of `tails`.
+/// Writes the file that starts at `start`. Code that would be in it twice becomes another of `tails`. An instruction
+/// that needs a sync point for that goes to `needed`.
 priv fn Drafter.write(
     drafter: Drafter,
     leaf: dev.verify.Leaf,
@@ -108,12 +118,20 @@ priv fn Drafter.write(
     mut tails: Set<i64>,
     sync: Set<i64>,
     costs: Map<i64, i64>,
+    mut needed: Set<i64>,
 ) -> (str, Set<i64>) fails { dev.Failure } {
     let name = drafter.files.get_cloned(start) ?? drafter.original.names.get_cloned(start) ?? unnamed(start)
     for _ in 0..MOST_ROUNDS {
         let area = Area.new(leaf, start, tails, sync, drafter.original.impossible)
-        let writer = Writer.new(area, drafter.places, costs, drafter.files, drafter.original.rom.len().to_u32())
-        writer.write_all()?
+        let ports = drafter.checkable.ports.sites
+        let rom_size = drafter.original.rom.len().to_u32()
+        let writer = Writer.new(area, drafter.places, costs, drafter.files, ports, rom_size)
+        writer.write_all() catch {
+            failure => {
+                if writer.unclear is .Some(address) { needed.insert(address) }
+                fail failure
+            }
+        }
         let twice: Option<(u64, i64)> = .None
         for address in writer.times.keys_view() {
             if (writer.times.get_cloned(address) ?? 0) < 2 || address == start { continue }
@@ -162,19 +180,46 @@ priv fn Drafter.draft(
         let address = leaf.body.insns[leaf.body.insns.len() - back].addr
         if address != entry && code.function(address).is_some() { drafter.draft(code, address)? }
     }
-    let points = drafter.sync_points(leaf)?
-    let sync: Set<i64> = [entry]
-    for point in points { sync.insert(point) }
     let costs: Map<i64, i64> = []
     let body = drafter.original.program.function_body(leaf.body, "") catch {
         error => fail dev.verify.failed(move error)
     }
     for cost in body.costs { costs.insert(cost.addr, cost.cost) }
 
+    let needed: Set<i64> = []
+    while true {
+        let count = needed.len()
+        drafter.draft_with(leaf, costs, mut needed) catch {
+            failure => {
+                if needed.len() == count { fail failure }
+                continue
+            }
+        }
+        break
+    }
+    drafter.drafted.push(entry)
+}
+
+/// Drafts a function that has the sync points `needed`, and adds to them those that it finds missing when it fails.
+priv fn Drafter.draft_with(
+    mut drafter: Drafter,
+    leaf: dev.verify.Leaf,
+    costs: Map<i64, i64>,
+    mut needed: Set<i64>,
+) needs { std.sys.Fs } fails { dev.Failure } {
+    let entry = leaf.entry
+    let points = drafter.sync_points(leaf, needed)?
+    let sync: Set<i64> = [entry]
+    for point in points { sync.insert(point) }
+    let is_loop = Area.new(leaf, entry, [], [], drafter.original.impossible).loop_at(entry).is_some()
+    if drafter.files.contains(entry) && is_loop {
+        // As a tail it need not start with its sync point.
+        drafter.files.remove(entry)
+        std.sys.Fs.remove(path_of(entry, false)) catch { error => fail dev.system.failed(error) }
+    }
     if drafter.files.contains(entry) {
         drafter.promote(entry)?
         drafter.sync.insert(entry, points)
-        drafter.drafted.push(entry)
         return
     }
     let tails = drafter.tails(leaf)
@@ -183,7 +228,7 @@ priv fn Drafter.draft(
     while work.try_pop() is .Some(start) {
         let is_known = drafter.files.contains(start) || drafts.view_of().any({ draft => draft.address == start })
         if is_known { continue }
-        let (text, used) = drafter.write(leaf, start, mut tails, sync, costs)?
+        let (text, used) = drafter.write(leaf, start, mut tails, sync, costs, mut needed)?
         let name = drafter.original.names.get_cloned(start) ?? unnamed(start)
         drafts.push(Draft { address: start, is_function: start == entry, name, text })
         work.append_copy(used.items())
@@ -193,7 +238,6 @@ priv fn Drafter.draft(
         drafter.files.insert(draft.address, draft.name.clone())
     }
     drafter.sync.insert(entry, points)
-    drafter.drafted.push(entry)
 }
 
 /// Adds the drafted functions to the list of those that replace translated ones, which is in order.
@@ -223,7 +267,7 @@ pub fn run(arguments: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { dev.
     for file in dev.verify.HandFiles.read()?.all { files.insert(file.address, file.name.clone()) }
     let drafter = Drafter {
         original,
-        checkable: dev.verify.Checkable.new(code, original.rom.len()),
+        checkable: original.checkable(code),
         places: NamedPlaces.new(dev.names.places()?, original.names),
         owners,
         sync: original.sync.clone(),

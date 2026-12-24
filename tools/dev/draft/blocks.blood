@@ -178,6 +178,11 @@ priv fn Writer.only_way(mut writer: Writer, from: i64, never: Way, way: Way) -> 
     writer.line("}")
     writer.state = state
     writer.clocks = clocks
+    writer.go(from, way)
+}
+
+/// Goes on where a branch leads that does not depend on anything.
+priv fn Writer.go(mut writer: Writer, from: i64, way: Way) -> Option<i64> {
     writer.charge(way.clocks)
     if writer.area.leaf.contains(way.target) { return .Some(way.target) }
     writer.jump_to(way.target, from)
@@ -186,7 +191,9 @@ priv fn Writer.only_way(mut writer: Writer, from: i64, never: Way, way: Way) -> 
 
 /// Writes a branch and both its ways. Returns where to go on, if control goes on anywhere.
 priv fn Writer.branch(mut writer: Writer, insn: translator.Insn, around: Around) -> Option<i64> fails { dev.Failure } {
+    let decided = if insn.op == .Bcc { writer.state.flags.decided(insn.cond ?? 0) } else { Option<bool>.None }
     let (first, second) = writer.ways(insn)?
+    if decided is .Some(is_taken) { return writer.go(insn.addr, if is_taken { second } else { first }) }
     if writer.area.is_impossible(insn.addr, first.target) { return writer.only_way(insn.addr, first, second) }
     if writer.area.is_impossible(insn.addr, second.target) { return writer.only_way(insn.addr, second, first) }
     let is_inside = [writer.area.leaf.contains(first.target), writer.area.leaf.contains(second.target)]
@@ -293,6 +300,7 @@ priv fn Writer.reach_head(mut writer: Writer, address: i64) {
 /// Writes one instruction. Returns where to go on, if control goes on anywhere.
 priv fn Writer.instruction(mut writer: Writer, address: i64, around: Around) -> Option<i64> fails { dev.Failure } {
     let insn = writer.area.leaf.insn(address).to_owned()
+    writer.address = address
     let times = (writer.times.get_cloned(address) ?? 0) + 1
     if times > MOST_TIMES { fail dev.Failure { message: "a loop with two ways in, or too much code twice" } }
     writer.times.insert(address, times)
@@ -300,13 +308,15 @@ priv fn Writer.instruction(mut writer: Writer, address: i64, around: Around) -> 
     match insn.flow {
         .Cond => return writer.branch(insn, around)?,
         .Call | .Callind => writer.call(insn)?,
-        .Ret | .Jump | .Jumpind => {
+        .Ret | .Rte | .Jump | .Jumpind => {
             writer.charge(writer.costs.get_cloned(address) ?? fail refused(insn))
             if insn.flow == .Jump {
                 next = insn.masked_target() ?? fail refused(insn)
             } else {
                 let end = if insn.flow == .Ret {
                     "m.rts()"
+                } else if insn.flow == .Rte {
+                    "m.rte()?"
                 } else {
                     "m.jump(${writer.computed_target(insn)?}, ${hex_address(address)})"
                 }
@@ -342,7 +352,8 @@ priv fn Writer.block(
         if writer.area.tails.contains(address) {
             writer.settle(writer.area.live_before(address))
             writer.used.insert(address)
-            writer.line("return ${writer.shared.get_cloned(address) ?? unnamed(address)}(mut m)?")
+            let name = writer.shared.get_cloned(address) ?? writer.places.functions.get_cloned(address) ?? unnamed(address)
+            writer.line("return $name(mut m)?")
             return false
         }
         if !is_first && writer.area.loop_at(address).is_some() {

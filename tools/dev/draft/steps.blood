@@ -383,7 +383,7 @@ priv fn Writer.step_divide(mut writer: Writer, insn: translator.Insn) fails { de
     // The one quotient that does not fit in 32 bits.
     let may_overflow = is_signed && divisor.number.is_none()
     if may_overflow {
-        writer.line("if ${dividend.text} == 0x8000_0000 && ${divisor.text} == 0xFFFF {")
+        writer.line("if ${dividend.typed()} == 0x8000_0000 && ${divisor.text} == 0xFFFF {")
         for text in ["$set(0)", "m.flags_move(0u16)"] { writer.line("    $text") }
         writer.line("} else {")
         writer.depth += 1
@@ -521,6 +521,21 @@ priv fn Writer.step_exchange(mut writer: Writer, insn: translator.Insn) fails { 
     writer.set_register(right, first)
 }
 
+priv fn Writer.step_status(mut writer: Writer, insn: translator.Insn) fails { dev.Failure } {
+    if insn.op == .MoveFromSr {
+        writer.write_flags(ALL_FLAGS)
+        let status = writer.bind("status", Value { text: "m.status()", size: 2, is_fixed: false })
+        return writer.write(destination(insn)?, status)?
+    }
+    let value = writer.read(source(insn)?, 2)?
+    if insn.op == .MoveToSr { value = writer.named(value, "status") }
+    writer.settle(ALL_FLAGS)
+    let operator = if insn.op == .OriSr { "|" } else if insn.op == .AndiSr { "&" } else { "^" }
+    let status = if insn.op == .MoveToSr { value.text.clone() } else { "m.status() $operator ${value.text}" }
+    writer.line("m.set_status($status, ${hex_address(insn.next_addr())})?")
+    writer.state.flags = Flags {}
+}
+
 /// An instruction that neither branches nor ends the function.
 pub fn Writer.step(mut writer: Writer, insn: translator.Insn) fails { dev.Failure } {
     // What depends on data counts for the refresh, but what the instruction itself takes does not.
@@ -543,6 +558,7 @@ pub fn Writer.step(mut writer: Writer, insn: translator.Insn) fails { dev.Failur
         .Movem => writer.step_list(insn)?,
         .Divu | .Divs => writer.step_divide(insn)?,
         .Exg => writer.step_exchange(insn)?,
+        .MoveFromSr | .MoveToSr | .OriSr | .AndiSr | .EoriSr => writer.step_status(insn)?,
         .Nop => {}
         _ => fail refused(insn),
     }
