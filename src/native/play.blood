@@ -50,6 +50,11 @@ priv fn start(mut m: game.Machine, options: Options)
             _ => fail StartFailed { problem: "cannot write WAV file $path" }
         })
     }
+    if options.jumps is .Some(path) {
+        program.jumps = .Some(JumpLog.create(path) catch {
+            _ => fail StartFailed { problem: "cannot write jumps to $path" }
+        })
+    }
     if options.movie is .Some(path) {
         let movie = std.sys.Fs.read(path) catch { _ => fail StartFailed { problem: "cannot read movie $path" } }
         program.movie = .Some(platform.Movie.parse(movie))
@@ -93,6 +98,10 @@ pub fn finish_frame(mut m: game.Machine)
     if program.log.take() is .Some(log) {
         log.record(m)
         program.log = .Some(log)
+    }
+    if program.jumps.take() is .Some(jumps) {
+        jumps.record(m.jumps)
+        program.jumps = .Some(jumps)
     }
     std.hot.box_put(m.program, program)
     Window.play(mut m)
@@ -148,6 +157,7 @@ pub fn stop(mut m: game.Machine, line: str)
 priv fn end(mut m: game.Machine, status: i32, reason: str) needs { std.sys.Fs, std.sys.Stdio, System } {
     let program = std.hot.box_take<Program>(m.program)
     if program.log.take() is .Some(log) { log.hashes.flush() }
+    if program.jumps.take() is .Some(jumps) { jumps.file.flush() }
     if program.wav.take() is .Some(wav) {
         wav.finish() catch {
             problem => std.sys.Stdio.eprintln("ristar: the WAV file is incomplete: ${problem.kind.message()}")

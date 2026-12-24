@@ -2,6 +2,7 @@
 namespace native
 
 priv const STACK_LONGS: u32 = 8
+priv const TRANSFERS: u32 = 32
 /// Most address registers point to an object of the game, which is this long.
 priv const OBJECT_WORDS: u32 = 32
 priv const SCENE_ID: u32 = 0xFF_E57D
@@ -52,7 +53,7 @@ priv fn report_text(m: game.Machine, program: Program, line: str) -> str needs {
     report
 }
 
-priv fn letter(byte: u8) -> str {
+fn letter(byte: u8) -> str {
     let text = ""
     text.push_scalar(byte.to_u32())
     text
@@ -121,7 +122,7 @@ priv fn object_lines(m: game.Machine) -> str {
 
 priv fn transfer_lines(m: game.Machine) -> str {
     let total = m.jumps.count
-    let kept = std.num.min(total, platform.jumps.KEPT)
+    let kept = std.num.min(total, TRANSFERS)
     let about = "the last $kept indirect transfers through m68k_jump, oldest first; $total in this run"
     let lines = "transfers ($about):\n"
     for age in 0..kept {

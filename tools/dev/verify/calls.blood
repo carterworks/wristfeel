@@ -81,7 +81,7 @@ pub fn has_mode(operand: Option<translator.EA>, mode: translator.Mode) -> bool {
     if operand is .Some(operand) { operand.mode == mode } else { false }
 }
 
-priv fn read_targets(text: str, site: u64, first: u64) -> std.BTreeMap<i64, Vec<i64>> fails { translator.Error } {
+pub fn read_targets(text: str, site: u64, first: u64) -> std.BTreeMap<i64, Vec<i64>> fails { translator.Error } {
     let found: std.BTreeMap<i64, Vec<i64>> = std.BTreeMap.new()
     for line in translator.content_lines(text) {
         let fields = line.text.words_views()
