@@ -8,7 +8,7 @@ priv struct Row {
 }
 
 @derive(Copy, Eq)
-pub enum Kind { Variable, Field, Rom }
+pub enum Kind { Variable, Field, Rom, Port }
 
 /// A place that has a name: `start` is its address, or its offset in the structure `group`.
 pub struct Named {
@@ -267,6 +267,20 @@ priv fn rom_symbols(mut names: Names) needs { std.sys.Fs } fails { dev.Failure }
     }
 }
 
+priv fn ports(mut names: Names) needs { std.sys.Fs } fails { dev.Failure } {
+    for row in rows(mut names, "ports.txt", 3)? {
+        if row.fields.len() != 2 { continue }
+        let place = row.place.clone()
+        let name = row.fields[1].clone()
+        check_name(mut names, place, name)
+        claim(mut names, place, name)
+        let start = dev.system.parse_hex(row.fields[0])?
+        names.constants.push("pub const ${std.text.upper(name)}: Port = Port { address: ${hex(start, 6)} }")
+        let evidence = row.evidence.clone()
+        names.places.push(Named { kind: .Port, group: "", start, bytes: .None, is_value: true, name, evidence })
+    }
+}
+
 priv fn read() -> Names needs { std.sys.Fs } fails { dev.Failure } {
     let names = Names {
         constants: []
@@ -282,6 +296,7 @@ priv fn read() -> Names needs { std.sys.Fs } fails { dev.Failure } {
     functions(mut names)?
     structures(mut names)?
     rom_symbols(mut names)?
+    ports(mut names)?
     if !names.errors.is_empty() { fail dev.Failure { message: std.text.join(names.errors, "\n") } }
     names
 }

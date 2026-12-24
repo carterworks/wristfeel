@@ -1,13 +1,13 @@
-/// Which functions may reach the hardware ports on some caller's path.
+/// Which instructions reach the hardware ports.
 namespace dev.verify
 
-const FIRST_PORT: u32 = 0xA0_0000
-const SITES_SHOWN: u64 = 8
+/// Instructions that get a port from their callers. No analysis tells: most of what a caller leaves in a register is
+/// never used, so what is not here stops the program if it reaches a port.
+const PORTS: str = "db/ports.txt"
 
 /// The kinds of address a register may hold, as a set of bits.
-const IN_MEMORY: u8 = 1
-const IN_HARDWARE: u8 = 2
-const SOMEWHERE: u8 = 4
+const IN_HARDWARE: u8 = 1
+const ELSEWHERE: u8 = 2
 
 @derive(Copy, Eq)
 priv enum Address {
@@ -21,7 +21,36 @@ priv enum Address {
 @derive(Copy, Eq)
 priv struct Pointers { registers: [Address; 8] }
 
-priv struct Access { site: i64, kind: u8, why: str }
+/// An instruction that reaches the port at `address` through the address register that a caller left it in.
+@derive(Copy)
+pub struct PassedPort { site: i64, register: u8, address: u32 }
+
+pub fn passed_ports() -> Vec<PassedPort> needs { std.sys.Fs } fails { dev.Failure } {
+    ports_in(dev.system.read_text(PORTS)?)?
+}
+
+priv fn ports_in(text: str) -> Vec<PassedPort> fails { dev.Failure } {
+    let found: Vec<PassedPort> = []
+    for line in translator.content_lines(text) {
+        let words = dev.system.words(line.text)
+        if words.len() < 4 { fail dev.Failure { message: "$PORTS:${line.number}: expected SITE REGISTER PORT and why" } }
+        let .Some(register) = "a0 a1 a2 a3 a4 a5 a6".split(" ").find_index({ name => name == words[1] }) else {
+            fail dev.Failure { message: "$PORTS:${line.number}: ${words[1]} is no address register" }
+        }
+        let port = address(words[2])?.to_u32()
+        if !compare.is_port(port) { fail dev.Failure { message: "$PORTS:${line.number}: ${words[2]} is no port" } }
+        found.push(PassedPort { site: address(words[0])?, register: register.to_u8(), address: port })
+    }
+    found
+}
+
+/// What a program does with ports.
+pub struct Ports {
+    /// The operands that are a port, of each instruction that has any.
+    pub sites: Map<i64, Vec<translator.EA>>
+    /// The ports that callers pass each function, by its entry.
+    pub passed: Map<i64, Vec<compare.PassedPort>>
+}
 
 /// What is known of the pointers of each function, in the order of `code.functions`.
 priv struct PointerFlow {
@@ -34,15 +63,10 @@ priv struct PointerFlow {
     is_pending: Vec<bool>
 }
 
-priv fn is_port(address: u32) -> bool {
-    let address = address & 0xFF_FFFF
-    address >= FIRST_PORT && address < RAM_START
-}
-
 priv fn Address.kinds(address: Address) -> u8 {
     match address {
         .Unreached => 0,
-        .Exactly(value) => if is_port(value) { IN_HARDWARE } else { IN_MEMORY },
+        .Exactly(value) => if compare.is_port(value) { IN_HARDWARE } else { ELSEWHERE },
         .AnyOf(kinds) => kinds,
     }
 }
@@ -56,23 +80,15 @@ priv fn Address.plus(address: Address, distance: u32) -> Address {
     if address is .Exactly(value) { .Exactly(value.wrapping_add(distance)) } else { address }
 }
 
-/// A 32-bit index can leave memory; a 16-bit one is trusted to stay in its structure.
-priv fn Address.indexed(address: Address, long: bool) -> Address {
-    if address is .AnyOf(kinds) && long && kinds & IN_MEMORY != 0 {
-        return .AnyOf(kinds & ~IN_MEMORY | SOMEWHERE)
-    }
-    address
-}
-
 priv fn Pointers.all(address: Address) -> Pointers { Pointers { registers: [address; 8] } }
 
 priv fn Pointers.with_stack(pointers: Pointers) -> Pointers {
     let registers = pointers.registers
-    registers[7] = .AnyOf(IN_MEMORY)
+    registers[7] = .AnyOf(ELSEWHERE)
     Pointers { registers }
 }
 
-priv fn Pointers.anything() -> Pointers { Pointers.all(.AnyOf(SOMEWHERE)).with_stack() }
+priv fn Pointers.anything() -> Pointers { Pointers.all(.AnyOf(ELSEWHERE)).with_stack() }
 
 priv fn Pointers.or(pointers: Pointers, other: Pointers) -> Pointers {
     let registers = pointers.registers
@@ -86,8 +102,8 @@ priv fn Pointers.effective(pointers: Pointers, operand: translator.EA) -> Addres
         .Absw | .Absl | .Pcdisp => .Exactly(operand.value),
         .Ind => base,
         .Disp => base.plus(operand.disp.to_u32()),
-        .Index => base.indexed(operand.xlong),
-        .Dreg | .Areg | .Postinc | .Predec | .Pcindex | .Imm => .AnyOf(SOMEWHERE),
+        .Index => base,
+        .Dreg | .Areg | .Postinc | .Predec | .Pcindex | .Imm => .AnyOf(ELSEWHERE),
     }
 }
 
@@ -95,12 +111,12 @@ priv fn Pointers.after(before: Pointers, insn: translator.Insn) -> Pointers {
     let registers = before.registers
     if insn.op == .Movem && insn.extra.to_mem == .Some(false) {
         for register in listed_registers(insn) {
-            if register >= 8 { registers[register.to_u64() - 8] = .AnyOf(SOMEWHERE) }
+            if register >= 8 { registers[register.to_u64() - 8] = .AnyOf(ELSEWHERE) }
         }
     }
     if insn.op is .Exg | .Link | .Unlk | .MoveUsp {
         for operand in operands(insn) {
-            if operand.mode == .Areg { registers[operand.reg.to_u64()] = .AnyOf(SOMEWHERE) }
+            if operand.mode == .Areg { registers[operand.reg.to_u64()] = .AnyOf(ELSEWHERE) }
         }
     } else if insn.src is .Some(source) && insn.dst is .Some(target) && target.mode == .Areg {
         let old = registers[target.reg.to_u64()]
@@ -120,7 +136,7 @@ priv fn Pointers.result(before: Pointers, insn: translator.Insn, source: transla
         .Lea => before.effective(source),
         .Adda | .Addq if is_immediate => old.plus(source.value),
         .Suba | .Subq if is_immediate => old.plus(0u32.wrapping_sub(source.value)),
-        _ => .AnyOf(SOMEWHERE),
+        _ => .AnyOf(ELSEWHERE),
     }
 }
 
@@ -139,33 +155,18 @@ priv fn changed_by(insn: translator.Insn) -> u8 {
     bits
 }
 
-priv fn Pointers.access(pointers: Pointers, insn: translator.Insn) -> Option<Access> {
-    if insn.op is .Lea | .Pea | .Jmp | .Jsr { return .None }
-    let site = insn.addr
-    let unknown: Option<Access> = .None
-    for operand in operands(insn) {
-        let register = "a${operand.reg}"
-        if operand.mode is .Absw | .Absl && is_port(operand.value) {
-            let port = translator.hex06((operand.value & 0xFF_FFFF).to_i64())
-            return .Some(Access { site, kind: IN_HARDWARE, why: "absolute $port" })
-        }
-        if !(operand.mode is .Ind | .Postinc | .Predec | .Disp | .Index) { continue }
+/// The operands of `insn` that are a port on every way here, or on some because it is one of `passed`.
+priv fn Pointers.ports(pointers: Pointers, insn: translator.Insn, passed: Vec<PassedPort>) -> Vec<translator.EA> {
+    if insn.op is .Lea | .Pea | .Jmp | .Jsr { return [] }
+    [operand for operand in operands(insn) if match operand.mode {
+        .Absw | .Absl => compare.is_port(operand.value),
         // Only the modes with a displacement have one that is not zero.
-        let address = pointers.registers[operand.reg.to_u64()].plus(operand.disp.to_u32())
-        let kinds = address.kinds()
-        if kinds & IN_HARDWARE != 0 {
-            let what = if address is .Exactly(value) {
-                "$register=${translator.hex06((value & 0xFF_FFFF).to_i64())}"
-            } else {
-                "$register=a hardware address from a caller"
-            }
-            return .Some(Access { site, kind: IN_HARDWARE, why: what })
+        .Ind | .Postinc | .Predec | .Disp | .Index => {
+            let kinds = pointers.registers[operand.reg.to_u64()].plus(operand.disp.to_u32()).kinds()
+            kinds == IN_HARDWARE || passed.view_of().any({ port => port.site == insn.addr && port.register == operand.reg })
         }
-        if kinds & SOMEWHERE != 0 || kinds == 0 {
-            unknown = .Some(Access { site, kind: SOMEWHERE, why: "$register not proven RAM or ROM" })
-        }
-    }
-    unknown
+        .Dreg | .Areg | .Imm | .Pcdisp | .Pcindex => false,
+    }]
 }
 
 priv fn PointerFlow.new(code: Code) -> PointerFlow {
@@ -237,7 +238,7 @@ priv fn PointerFlow.after_call(flow: PointerFlow, code: Code, call: translator.C
     for register in 0u64..8 {
         if changed >> register.to_u8() & 1 == 0 { continue }
         let left = returned.registers[register]
-        registers[register] = if left == .Unreached { .AnyOf(SOMEWHERE) } else { left }
+        registers[register] = if left == .Unreached { .AnyOf(ELSEWHERE) } else { left }
     }
     Pointers { registers }.with_stack()
 }
@@ -282,8 +283,13 @@ priv fn PointerFlow.leave(mut flow: PointerFlow, index: u64, pointers: Pointers)
     for caller in flow.called_by[index].items() { flow.is_pending[caller] = true }
 }
 
-/// For each function, how it may reach the hardware, if it may: "SITES(why)".
-pub fn hardware_accesses(code: Code) -> Vec<Option<str>> {
+pub fn Ports.sites_in(ports: Ports, leaf: Leaf) -> Set<i64> {
+    let sites: Set<i64> = []
+    for insn in leaf.body.insns { if ports.sites.contains(insn.addr) { sites.insert(insn.addr) } }
+    sites
+}
+
+pub fn ports_of(code: Code, passed: Vec<PassedPort>) -> Ports {
     let flow = PointerFlow.new(code)
     let reached: Vec<Vec<Option<Pointers>>> = [[] for _ in code.functions]
     while flow.is_pending.contains(true) {
@@ -293,18 +299,50 @@ pub fn hardware_accesses(code: Code) -> Vec<Option<str>> {
             if !code.functions[index].ram { reached[index] = flow.run(code, index) }
         }
     }
-    [described(code.functions[index], reached[index]) for index in 0..code.functions.len()]
+    let ports = Ports { sites: [], passed: [] }
+    for index in 0..code.functions.len() {
+        for place in 0..reached[index].len() {
+            let pointers = reached[index][place] ?? continue
+            let insn = code.functions[index].body.insns[place]
+            let operands = pointers.ports(insn, passed)
+            let known = ports.sites.get_cloned(insn.addr) ?? []
+            if operands.len() > known.len() { ports.sites.insert(insn.addr, operands) }
+        }
+    }
+    for index in 0..code.functions.len() {
+        let function = code.functions[index]
+        let given: Vec<compare.PassedPort> = []
+        for register in 0u8..7 {
+            if flow.at_entry[index].registers[register.to_u64()] is .Exactly(address) && compare.is_port(address) {
+                given.push(compare.PassedPort { register, address })
+            }
+        }
+        for PassedPort { site, register, address } in passed {
+            if !function.body.contains(site) { continue }
+            let is_known = given.view_of().any({ known => known.register == register && known.address == address })
+            if !is_known { given.push(compare.PassedPort { register, address }) }
+        }
+        let uses_any = function.body.insns.view_of().any({ insn => ports.sites.contains(insn.addr) })
+        if uses_any && !given.is_empty() { ports.passed.insert(function.entry(), given) }
+    }
+    ports
 }
 
-priv fn described(function: Function, reached: Vec<Option<Pointers>>) -> Option<str> {
-    if function.ram { return .None }
-    let sites: Vec<str> = []
-    let deciding: Option<str> = .None
-    for index in 0..reached.len() {
-        let pointers = reached[index] ?? Pointers.anything()
-        let Access { site, kind, why } = pointers.access(function.body.insns[index]) ?? continue
-        if sites.len() < SITES_SHOWN { sites.push(translator.hex06(site)) }
-        if kind == IN_HARDWARE && deciding.is_none() { deciding = .Some(why) }
+test "a port that a caller passes is one register, one instruction and one address in the hardware" {
+    let ports = ports_in("# SITE REGISTER PORT why\n000010 a5 C00004 seen in a movie\n")?
+    assert ports.len() == 1 && ports[0].site == 0x10 && ports[0].register == 5 && ports[0].address == 0xC0_0004
+    for wrong in ["000010 a5 C00004", "000010 a7 C00004 the stack", "000010 a5 FF0004 this is RAM"] {
+        assert (try ports_in(wrong)).is_err()
     }
-    .Some("${std.text.join(sites, ",")}(${(deciding?).replace(" ", "_")})")
+}
+
+test "a register is a port only if it is one on every way" {
+    let port = Address.Exactly(0xC0_0004)
+    let ram = Address.Exactly(0xFF_0004)
+    assert Address.Unreached.or(port) == port && port.or(port) == port
+    assert port.or(Address.Exactly(0xA0_0000)).kinds() == IN_HARDWARE
+    assert port.or(ram).kinds() == IN_HARDWARE | ELSEWHERE && port.plus(0x20_0000).kinds() == ELSEWHERE
+    let one = Pointers.all(port)
+    assert one.or(one) == one && one.or(Pointers.anything()).registers[0].kinds() != IN_HARDWARE
+    assert one.with_stack().registers[7].kinds() == ELSEWHERE
 }

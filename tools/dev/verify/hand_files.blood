@@ -17,7 +17,8 @@ pub struct HandFile {
 
 pub struct HandFiles {
     pub all: Vec<HandFile>
-    places: Map<str, u64>
+    /// For each file, the places of those whose code it ends in, in order.
+    pub tails: Vec<Vec<u64>>
 }
 
 pub fn HandFile.stem(file: HandFile) -> str {
@@ -41,7 +42,20 @@ priv fn public_name(tokens: Vec<Token>) -> str {
 pub fn HandFiles.new(move all: Vec<HandFile>) -> HandFiles {
     let places: Map<str, u64> = []
     for index in 0..all.len() { places.insert(all[index].name.clone(), index) }
-    HandFiles { all, places }
+    let tails = [tails_in(file.text, places) for file in all]
+    HandFiles { all, tails }
+}
+
+priv fn tails_in(text: str, places: Map<str, u64>) -> Vec<u64> {
+    let found: Vec<u64> = []
+    let tokens = blood_tokens(text)
+    for at in 1..tokens.len() {
+        if !reads(tokens, at + 1, "( mut m ) ?") || tokens[at - 1].text is "." | "fn" { continue }
+        if places.lookup(tokens[at].text) is .Some(tail) { found.push(tail) }
+    }
+    found.sort_unstable()
+    found.dedup()
+    found
 }
 
 pub fn HandFiles.read() -> HandFiles needs { std.sys.Fs } fails { dev.Failure } {
@@ -65,19 +79,6 @@ pub fn HandFiles.names(files: HandFiles) -> Set<str> {
     names
 }
 
-/// The places of the files whose code the one at `place` ends in, in order.
-pub fn HandFiles.tails(files: HandFiles, place: u64) -> Vec<u64> {
-    let found: Vec<u64> = []
-    let tokens = blood_tokens(files.all[place].text)
-    for at in 1..tokens.len() {
-        if !reads(tokens, at + 1, "( mut m ) ?") || tokens[at - 1].text is "." | "fn" { continue }
-        if files.places.lookup(tokens[at].text) is .Some(tail) { found.push(tail) }
-    }
-    found.sort_unstable()
-    found.dedup()
-    found
-}
-
 /// The files that make up the function at `entry`: its own first, then those of the code it shares.
 pub fn HandFiles.function(files: HandFiles, entry: i64) -> Vec<HandFile> fails { dev.Failure } {
     let .Some(first) = files.all.find_index({ file => file.is_function && file.address == entry }) else {
@@ -96,28 +97,40 @@ priv fn HandFiles.add(files: HandFiles, place: u64, above: Vec<u64>, mut places:
     places.push(place)
     let path = above.clone()
     path.push(place)
-    for tail in files.tails(place) { files.add(tail, path, mut places)? }
+    for tail in files.tails[place] { files.add(tail, path, mut places)? }
 }
 
 /// The functions of the game that contain code of one of the files named.
 pub fn HandFiles.functions_with(files: HandFiles, stems: Set<str>) -> Vec<i64> {
     let touched: Set<u64> = []
     for place in 0..files.all.len() { if stems.contains(files.all[place].stem()) { touched.insert(place) } }
-    let tails = [files.tails(place) for place in 0..files.all.len()]
     let before: u64 = 0
     while touched.len() != before {
         before = touched.len()
-        for place in 0..tails.len() {
-            if tails[place].view_of().any({ tail => touched.contains(tail) }) { touched.insert(place) }
+        for place in 0..files.tails.len() {
+            if files.tails[place].view_of().any({ tail => touched.contains(tail) }) { touched.insert(place) }
         }
     }
     sorted_set([files.all[place].address for place in touched.items() if files.all[place].is_function])
 }
 
+/// The functions of the game that contain the code of the file that starts at `address`.
+pub fn HandFiles.functions_in(files: HandFiles, address: i64) -> Vec<i64> {
+    let stems: Set<str> = []
+    for file in files.all { if file.address == address { stems.insert(file.stem()) } }
+    files.functions_with(stems)
+}
+
+/// Where the files start whose code the one that starts at `address` ends in.
+pub fn HandFiles.tails_of(files: HandFiles, address: i64) -> Vec<i64> {
+    let .Some(place) = files.all.find_index({ file => file.address == address }) else { return [] }
+    [files.all[tail].address for tail in files.tails[place]]
+}
+
 /// The tails that no function ends in.
 pub fn HandFiles.unused(files: HandFiles) -> Vec<str> {
     let used: Set<u64> = []
-    for place in 0..files.all.len() { for tail in files.tails(place) { used.insert(tail) } }
+    for place in 0..files.all.len() { for tail in files.tails[place] { used.insert(tail) } }
     [files.all[place].stem() for place in 0..files.all.len() if !files.all[place].is_function && !used.contains(place)]
 }
 

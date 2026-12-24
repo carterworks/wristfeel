@@ -64,13 +64,14 @@ pub struct Coverage {
     capped: Vec<Capped>
 }
 
-@derive(Copy)
 pub struct Summary {
     pub insns: u64
     pub edges: u64
     pub rarest_edge: u64
     /// The edges that no run takes only because someone says so.
     pub declared: u64
+    /// The instructions where something that a run can do was not done, or too rarely.
+    pub gaps: Vec<u32>
 }
 
 pub fn Coverage.new(case: Case, least_states: u64) -> Coverage {
@@ -202,12 +203,11 @@ pub fn Coverage.wants_line(c: Coverage, edge: u64) -> bool {
     !c.has_enough_roots(edge) && lines < c.least_roots / 2 && lines < c.ways[edge].by_hand.len()
 }
 
-@derive(Copy)
-priv struct Problems { is_missing: bool = false, is_proof_wrong: bool = false }
+priv struct Problems { gaps: Vec<u32> = [], is_proof_wrong: bool = false }
 
-priv fn Problems.missing(mut problems: Problems, what: str) needs { std.sys.Stdio } {
+priv fn Problems.missing(mut problems: Problems, at: u32, what: str) needs { std.sys.Stdio } {
     say("uncovered $what")
-    problems.is_missing = true
+    if !problems.gaps.contains(at) { problems.gaps.push(at) }
 }
 
 /// Whether something that a run can do was not done, or too rarely.
@@ -242,7 +242,7 @@ priv fn Case.is_repeated(case: Case, index: u64) -> bool {
         && !case.edges.any(|edge| edge.is_dead && edge.from == back && edge.to == head)
 }
 
-/// Says what was covered, and fails with the reason when that is not enough.
+/// Says what was covered, and what was not. Fails with the reason when a proof was wrong.
 pub fn Coverage.report(c: Coverage, case: Case) -> Summary needs { std.sys.Stdio } fails { Refused } {
     let problems = Problems {}
     let insns = c.report_insns(case, mut problems)
@@ -254,7 +254,7 @@ pub fn Coverage.report(c: Coverage, case: Case) -> Summary needs { std.sys.Stdio
             say("$name impossible (proven), states reaching it=${c.jumps[index]}")
             if c.jumps[index] > 0 { problems.is_proof_wrong = true }
         } else if c.jumps[index] == 0 {
-            problems.missing(name)
+            problems.missing(jump.site, name)
         }
     }
     for index in 0..case.loops.len() { c.report_loop(case, index, mut problems) }
@@ -268,10 +268,9 @@ pub fn Coverage.report(c: Coverage, case: Case) -> Summary needs { std.sys.Stdio
     let least = "min_edge_states=${c.least_states} min_edge_roots=${c.least_roots}"
     say("coverage $reached $least rarest_edge_states=$rarest_edge (generated states only)")
     if problems.is_proof_wrong { fail Refused { reason: "proof_contradicted" } }
-    if problems.is_missing { fail Refused { reason: "coverage" } }
     let declared: u64 = 0
     for edge in case.edges { if edge.is_declared { declared += 1 } }
-    Summary { insns, edges, rarest_edge, declared }
+    Summary { insns, edges, rarest_edge, declared, gaps: problems.gaps }
 }
 
 priv fn Coverage.rarest_edge(c: Coverage, case: Case) -> u64 {
@@ -295,7 +294,7 @@ priv fn Coverage.report_insns(c: Coverage, case: Case, mut problems: Problems) -
             say("instruction $address unreachable, states reaching it=$reached")
             if reached > 0 { problems.is_proof_wrong = true }
         } else if generated == 0 {
-            problems.missing("instruction $address (generated states: 0, directed: $directed)")
+            problems.missing(case.insns[index].address, "instruction $address (generated states: 0, directed: $directed)")
             continue
         }
         covered += 1
@@ -321,6 +320,7 @@ priv fn Coverage.report_edges(c: Coverage, case: Case, mut problems: Problems) -
             let sources = "($drawn generated, $by_hand writer lines, at most ${c.least_roots / 2} of them counted)"
             let least = "minimum ${c.least_states} states from ${c.least_roots} roots"
             problems.missing(
+                edge.from,
                 "$name: $generated generated states from ${c.roots(index)} independent roots $sources, $least",
             )
             continue
@@ -355,8 +355,8 @@ priv fn Coverage.report_loop(c: Coverage, case: Case, index: u64, mut problems: 
         say("$name unreachable or never repeated (proven), not required")
         return
     }
-    if generated.entered() == 0 { problems.missing("$name: never entered") }
-    for word in c.missing_counts(case, index) { problems.missing("$name: no $word-iteration state") }
+    if generated.entered() == 0 { problems.missing(head, "$name: never entered") }
+    for word in c.missing_counts(case, index) { problems.missing(head, "$name: no $word-iteration state") }
 }
 
 priv fn Coverage.report_divides(c: Coverage, case: Case, mut problems: Problems) needs { std.sys.Stdio } {
@@ -373,6 +373,7 @@ priv fn Coverage.report_divides(c: Coverage, case: Case, mut problems: Problems)
         }
         if !divide.never_by_zero && zero == 0 {
             problems.missing(
+                divide.site,
                 "divide $site: no generated state divides by zero there, and the tool cannot prove the divisor nonzero",
             )
         }

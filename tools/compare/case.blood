@@ -36,12 +36,18 @@ pub struct Effects {
     pub writes: u64 = 0
 }
 
+/// A port that callers pass in an address register.
+@derive(Copy, std.Json)
+pub struct PassedPort { pub register: u8, pub address: u32 }
+
 @derive(std.Json)
 pub struct Insn {
     pub address: u32
     pub effects: Effects
     pub is_sync: bool
     pub is_call: bool
+    pub reads_port: bool
+    pub writes_port: bool
     /// No run gets here.
     pub is_dead: bool
 }
@@ -148,6 +154,9 @@ pub struct Case {
     pub jump_targets: Vec<JumpTarget>
     /// The tables that jumps index with an address register.
     pub passed_tables: Vec<u32>
+    pub passed_ports: Vec<PassedPort>
+    /// Whether it sets the whole status register, which only code in supervisor mode may.
+    pub sets_status: bool
     pub divides: Vec<Divide>
     pub counters: Vec<Counter>
     /// The numbers worth trying as input.

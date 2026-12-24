@@ -32,7 +32,8 @@ To decompile a function: name it in `db/names/functions.txt`, then `./dev draft 
 make it say what the function is for, then `./dev verify` and `./dev test-movies`. What it refuses, write by hand.
 
 When the game stops at a trap, `db/` lacks a jump target, or `db/impossible.txt` rules out a branch that the game takes:
-`./dev trap-to-db REPORT=FILE.trap` corrects it. Never work around a trap in code.
+`./dev trap-to-db REPORT=FILE.trap` corrects it. When it reached a port that `db/ports.txt` does not list, add the
+instruction there and draft its function again. Never work around a trap in code.
 
 ## Rules
 

@@ -169,9 +169,13 @@ pub fn trap(mut m: game.Machine, pc: u32, reason: std.ffi.CStr) needs { platform
 }
 
 @c_fn("game_stop")
-pub fn stop_in_function(mut m: game.Machine, pc: u32, is_divide: bool) needs { platform.Host } {
-    let branch = "took the branch to ${platform.hex(target(m), 6)}, which db/impossible.txt says never happens"
-    stop(mut m, pc, if is_divide { "division by zero" } else { branch })
+pub fn stop_in_function(mut m: game.Machine, pc: u32, reason: u32) needs { platform.Host } {
+    let place = platform.hex(target(m), 6)
+    stop(mut m, pc, match reason {
+        game.TOOK_IMPOSSIBLE_BRANCH => "took the branch to $place, which db/impossible.txt says never happens"
+        game.REACHED_UNLISTED_PORT => "reached the port $place soon after this, which db/ports.txt does not list"
+        _ => "division by zero"
+    })
 }
 
 @c_fn("m68k_mulu_extra_cycles", signal_safe: true)

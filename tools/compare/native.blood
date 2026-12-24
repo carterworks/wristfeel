@@ -27,8 +27,12 @@ priv const GLUE: str = r#"#include <setjmp.h>
 struct machine;
 struct cpu;
 
-int64_t compare_read(struct machine *m, uint32_t address, uint8_t size);
-bool compare_write(struct machine *m, uint32_t address, uint8_t size, uint32_t value);
+int64_t compare_read(struct machine *m, struct cpu *c, uint32_t address, uint8_t size);
+bool compare_write(struct machine *m, struct cpu *c, uint32_t address, uint8_t size, uint32_t value);
+int64_t compare_read_port(struct machine *m, struct cpu *c, uint32_t address, uint8_t size);
+bool compare_write_port(struct machine *m, struct cpu *c, uint32_t address, uint8_t size, uint32_t value);
+bool compare_set_status(struct machine *m, struct cpu *c, uint32_t status);
+bool compare_let_in(struct machine *m, struct cpu *c, uint32_t pc);
 bool compare_sync(struct machine *m, const struct cpu *c, uint32_t pc);
 bool compare_insn(struct machine *m, const struct cpu *c, uint32_t pc);
 bool compare_block(struct machine *m);
@@ -43,6 +47,7 @@ extern const struct pair compare_pairs[];
 
 static const struct pair *pair;
 static struct machine *machine;
+static struct cpu *cpu;
 static jmp_buf end;
 
 static void check(bool must_end)
@@ -50,24 +55,46 @@ static void check(bool must_end)
   if (must_end) longjmp(end, 1);
 }
 
-static uint32_t read_bytes(uint32_t address, uint8_t size)
+static uint32_t valid(int64_t value)
 {
-  int64_t value = compare_read(machine, address, size);
   check(value < 0);
   return (uint32_t)value;
 }
 
-uint8_t rd8(uint32_t address) { return (uint8_t)read_bytes(address, 1); }
-uint16_t rd16(uint32_t address) { return (uint16_t)read_bytes(address, 2); }
-uint32_t rd32(uint32_t address) { return read_bytes(address, 4); }
-void wr8(uint32_t address, uint8_t value) { check(compare_write(machine, address, 1, value)); }
-void wr16(uint32_t address, uint16_t value) { check(compare_write(machine, address, 2, value)); }
-void wr32(uint32_t address, uint32_t value) { check(compare_write(machine, address, 4, value)); }
+uint8_t rd8(uint32_t address) { return (uint8_t)valid(compare_read(machine, cpu, address, 1)); }
+uint16_t rd16(uint32_t address) { return (uint16_t)valid(compare_read(machine, cpu, address, 2)); }
+uint32_t rd32(uint32_t address) { return valid(compare_read(machine, cpu, address, 4)); }
+void wr8(uint32_t address, uint8_t value) { check(compare_write(machine, cpu, address, 1, value)); }
+void wr16(uint32_t address, uint16_t value) { check(compare_write(machine, cpu, address, 2, value)); }
+void wr32(uint32_t address, uint32_t value) { check(compare_write(machine, cpu, address, 4, value)); }
 
-uint8_t io_read8(struct cpu *c, uint32_t address) { return rd8(address); }
-uint16_t io_read16(struct cpu *c, uint32_t address) { return rd16(address); }
-void io_write8(struct cpu *c, uint32_t address, uint8_t value) { wr8(address, value); }
-void io_write16(struct cpu *c, uint32_t address, uint16_t value) { wr16(address, value); }
+/* The rewrite sets this bit, which the 68000 does not have, when it expects that the address may be a port. */
+#define MAY_BE_PORT 0x1000000u
+
+static uint32_t device_read(struct cpu *c, uint32_t address, uint8_t size)
+{
+  if (!(address & MAY_BE_PORT)) return valid(compare_read(machine, c, address, size));
+  return valid(compare_read_port(machine, c, address & ~MAY_BE_PORT, size));
+}
+
+static void device_write(struct cpu *c, uint32_t address, uint8_t size, uint32_t value)
+{
+  if (!(address & MAY_BE_PORT)) check(compare_write(machine, c, address, size, value));
+  else check(compare_write_port(machine, c, address & ~MAY_BE_PORT, size, value));
+}
+
+uint8_t io_read8(struct cpu *c, uint32_t address) { return (uint8_t)device_read(c, address, 1); }
+uint16_t io_read16(struct cpu *c, uint32_t address) { return (uint16_t)device_read(c, address, 2); }
+void io_write8(struct cpu *c, uint32_t address, uint8_t value) { device_write(c, address, 1, value); }
+void io_write16(struct cpu *c, uint32_t address, uint16_t value) { device_write(c, address, 2, value); }
+
+void m68k_set_sr(struct cpu *c, uint16_t status) { check(compare_set_status(machine, c, status)); }
+
+int m68k_irq_in_insn(struct cpu *c, uint32_t pc)
+{
+  check(compare_let_in(machine, c, pc));
+  return 0;
+}
 
 int m68k_sync(struct cpu *c, uint32_t pc)
 {
@@ -92,9 +119,9 @@ _Noreturn void m68k_trap(struct cpu *c, uint32_t pc, const char *reason)
   longjmp(end, 1);
 }
 
-_Noreturn void game_stop(struct cpu *c, uint32_t pc, bool is_divide)
+_Noreturn void game_stop(struct cpu *c, uint32_t pc, uint32_t reason)
 {
-  compare_trap(machine, pc, is_divide);
+  compare_trap(machine, pc, reason == 1);
   longjmp(end, 1);
 }
 
@@ -121,6 +148,7 @@ static void count_second(int number)
 void compare_call(uint64_t token, uint32_t side, struct machine *m, struct cpu *c)
 {
   running_state = token;
+  cpu = c;
   running_side = side == 0 ? "original" : "candidate";
   seconds = 0;
   is_running = 1;
@@ -160,9 +188,11 @@ void wr32(uint32_t addr, uint32_t value);
 void verify_leaf_original_insn(struct cpu *c, uint32_t pc);
 void verify_leaf_original_exit(struct cpu *c, uint32_t target);
 
+/* A status from random RAM may have the trace bit, which the translated C keeps in `s`. The game stops at one. */
 #define INSN(c_, pc_, cost_) do { \
   c_->cycles += c_->pending; \
   c_->pending = 0; \
+  c_->s &= 1; \
   verify_leaf_original_insn(c_, (uint32_t)(pc_)); \
   c_->insn_pc = (uint32_t)(pc_); \
   c_->pending = (cost_); \
@@ -220,14 +250,21 @@ priv const MACHINE: str = r#"namespace game
 pub struct Machine { pub cpu: Cpu }
 "#
 
-/// Every access goes to the harness, which checks its address.
+/// Every access goes to the harness, which checks its address, and that only the last six reach a port.
 priv const BUS: str = r#"namespace game
 
-@inline
-pub fn read_byte(mut m: Machine, address: u32) -> u8 needs { Game } { Game.read_device_byte(mut m, address) }
+/// Tells the harness that an address may be a port.
+priv const MAY_BE_PORT: u32 = 0x100_0000
 
 @inline
-pub fn read_word(mut m: Machine, address: u32) -> u16 needs { Game } { Game.read_device_word(mut m, address) }
+pub fn read_byte(mut m: Machine, address: u32) -> u8 needs { Game } {
+    Game.read_device_byte(mut m, address & ADDRESS_BITS)
+}
+
+@inline
+pub fn read_word(mut m: Machine, address: u32) -> u16 needs { Game } {
+    Game.read_device_word(mut m, address & ADDRESS_BITS)
+}
 
 @inline
 pub fn read_long(mut m: Machine, address: u32) -> u32 needs { Game } {
@@ -237,18 +274,50 @@ pub fn read_long(mut m: Machine, address: u32) -> u32 needs { Game } {
 
 @inline
 pub fn write_byte(mut m: Machine, address: u32, value: u8) needs { Game } {
-    Game.write_device_byte(mut m, address, value)
+    Game.write_device_byte(mut m, address & ADDRESS_BITS, value)
 }
 
 @inline
 pub fn write_word(mut m: Machine, address: u32, value: u16) needs { Game } {
-    Game.write_device_word(mut m, address, value)
+    Game.write_device_word(mut m, address & ADDRESS_BITS, value)
 }
 
 @inline
 pub fn write_long(mut m: Machine, address: u32, value: u32) needs { Game } {
     write_word(mut m, address, (value >> 16).to_u16())
     write_word(mut m, address.wrapping_add(2), value.to_u16())
+}
+
+@inline
+pub fn read_port_byte(mut m: Machine, address: u32) -> u8 needs { Game } {
+    Game.read_device_byte(mut m, address & ADDRESS_BITS | MAY_BE_PORT)
+}
+
+@inline
+pub fn read_port_word(mut m: Machine, address: u32) -> u16 needs { Game } {
+    Game.read_device_word(mut m, address & ADDRESS_BITS | MAY_BE_PORT)
+}
+
+@inline
+pub fn read_port_long(mut m: Machine, address: u32) -> u32 needs { Game } {
+    let high = read_port_word(mut m, address).to_u32()
+    high << 16 | read_port_word(mut m, address.wrapping_add(2)).to_u32()
+}
+
+@inline
+pub fn write_port_byte(mut m: Machine, address: u32, value: u8) needs { Game } {
+    Game.write_device_byte(mut m, address & ADDRESS_BITS | MAY_BE_PORT, value)
+}
+
+@inline
+pub fn write_port_word(mut m: Machine, address: u32, value: u16) needs { Game } {
+    Game.write_device_word(mut m, address & ADDRESS_BITS | MAY_BE_PORT, value)
+}
+
+@inline
+pub fn write_port_long(mut m: Machine, address: u32, value: u32) needs { Game } {
+    write_port_word(mut m, address, (value >> 16).to_u16())
+    write_port_word(mut m, address.wrapping_add(2), value.to_u16())
 }
 "#
 

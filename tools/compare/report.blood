@@ -92,6 +92,9 @@ priv fn kind_name(at: Moment) -> str {
     match at.kind {
         IS_CALL => "call"
         IS_RETURN => "return from a call"
+        IS_PORT => "access to a port, with its value in d0, its size in d1 and whether it writes in d2"
+        IS_STATUS => "change of the status register to d0"
+        IS_INTERRUPT => "interrupt that a change of the status register lets in"
         _ => "sync point"
     }
 }

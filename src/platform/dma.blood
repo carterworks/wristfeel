@@ -150,7 +150,7 @@ priv fn move_from_bus(mut m: game.Machine, words: i64) needs { game.Game } {
         let within_bank = m.vdp.dma.source.to_u32() << 1
         let address = if is_rom { bank << 17 | within_bank } else { 0xE0_0000 | within_bank & 0xFFFF }
         m.vdp.dma.source = m.vdp.dma.source.wrapping_add(1)
-        let word = game.read_word(mut m, address)
+        let word = game.read_port_word(mut m, address)
         m.vdp.write_word(word)
     }
 }

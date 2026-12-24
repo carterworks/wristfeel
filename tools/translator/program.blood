@@ -46,7 +46,7 @@ priv fn hardware_address(insn: Insn) -> Option<i64> {
     hardware_operand(insn.dst)
 }
 
-priv fn writes_sr(insn: Insn) -> bool { insn.op is .MoveToSr | .OriSr | .AndiSr | .EoriSr | .Rte }
+pub fn writes_sr(insn: Insn) -> bool { insn.op is .MoveToSr | .OriSr | .AndiSr | .EoriSr | .Rte }
 
 /// The master clocks of an instruction.
 @derive(Copy, Eq, Show)

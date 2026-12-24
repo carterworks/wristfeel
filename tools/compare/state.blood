@@ -122,6 +122,7 @@ priv fn Machine.randomise(mut m: Machine, mut random: Random, case: Case) {
     for index in 0u64..CPU_SIZE { bytes[index] = random.next().to_u8() }
     let cpu = Cpu.from_bytes(bytes)
     for index in 0u64..7 { cpu.a[index] = likely_address(mut random, case.passed_tables, m.rom_size) }
+    for port in case.passed_ports { if random.below(8) > 0 { cpu.a[port.register] = port.address } }
     let stack = 0x800 + (random.word() & 0xF7FE)
     cpu.a[7] = ram_address(mut random, stack)
     cpu.x &= 1
@@ -130,6 +131,7 @@ priv fn Machine.randomise(mut m: Machine, mut random: Random, case: Case) {
     cpu.v &= 1
     cpu.c &= 1
     cpu.s &= 1
+    if case.sets_status { cpu.s = 1 }
     cpu.imask &= 7
     cpu.irq &= 7
     cpu.cycles = (random.next() & 0xFF_FFFF_FFFF).to_i64()

@@ -16,8 +16,8 @@ pub extern service Native {
 priv const MUST_END: i64 = -1
 
 @c_fn("compare_read", signal_safe: true)
-pub fn compare_read(mut m: Machine, address: u32, size: u8) -> i64 {
-    let value = m.read(address, size) catch {
+pub fn compare_read(mut m: Machine, mut cpu: Cpu, address: u32, size: u8) -> i64 {
+    let value = m.read(mut cpu, address, size) catch {
         stop => {
             m.stop = stop
             return MUST_END
@@ -27,8 +27,55 @@ pub fn compare_read(mut m: Machine, address: u32, size: u8) -> i64 {
 }
 
 @c_fn("compare_write", signal_safe: true)
-pub fn compare_write(mut m: Machine, address: u32, size: u8, value: u32) -> bool {
-    m.write(address, size, value) catch {
+pub fn compare_write(mut m: Machine, mut cpu: Cpu, address: u32, size: u8, value: u32) -> bool {
+    m.write(mut cpu, address, size, value) catch {
+        stop => {
+            m.stop = stop
+            return true
+        }
+    }
+    false
+}
+
+/// The rewrite says that this may be a port.
+@c_fn("compare_read_port", signal_safe: true)
+pub fn compare_read_port(mut m: Machine, mut cpu: Cpu, address: u32, size: u8) -> i64 {
+    if !is_port(address) { return compare_read(mut m, mut cpu, address, size) }
+    let value = m.reach(mut cpu, address, size, .None) catch {
+        stop => {
+            m.stop = stop
+            return MUST_END
+        }
+    }
+    value.to_i64()
+}
+
+@c_fn("compare_write_port", signal_safe: true)
+pub fn compare_write_port(mut m: Machine, mut cpu: Cpu, address: u32, size: u8, value: u32) -> bool {
+    if !is_port(address) { return compare_write(mut m, mut cpu, address, size, value) }
+    let _ = m.reach(mut cpu, address, size, .Some(value)) catch {
+        stop => {
+            m.stop = stop
+            return true
+        }
+    }
+    false
+}
+
+@c_fn("compare_set_status", signal_safe: true)
+pub fn compare_set_status(mut m: Machine, mut cpu: Cpu, status: u32) -> bool {
+    m.set_status(mut cpu, status) catch {
+        stop => {
+            m.stop = stop
+            return true
+        }
+    }
+    false
+}
+
+@c_fn("compare_let_in", signal_safe: true)
+pub fn compare_let_in(mut m: Machine, mut cpu: Cpu, pc: u32) -> bool {
+    m.let_in(mut cpu, pc) catch {
         stop => {
             m.stop = stop
             return true
@@ -110,9 +157,17 @@ pub fn compare_trap(mut m: Machine, pc: u32, is_divide: bool) { m.stop = m.trap(
 /// The linker keeps a callback only when something takes its address.
 pub extern service Callbacks {
     @c_symbol("compare_read")
-    fn read() -> std.ffi.CFn<fn(mut Machine, u32, u8) -> i64>;
+    fn read() -> std.ffi.CFn<fn(mut Machine, mut Cpu, u32, u8) -> i64>;
     @c_symbol("compare_write")
-    fn write() -> std.ffi.CFn<fn(mut Machine, u32, u8, u32) -> bool>;
+    fn write() -> std.ffi.CFn<fn(mut Machine, mut Cpu, u32, u8, u32) -> bool>;
+    @c_symbol("compare_read_port")
+    fn read_port() -> std.ffi.CFn<fn(mut Machine, mut Cpu, u32, u8) -> i64>;
+    @c_symbol("compare_write_port")
+    fn write_port() -> std.ffi.CFn<fn(mut Machine, mut Cpu, u32, u8, u32) -> bool>;
+    @c_symbol("compare_set_status")
+    fn set_status() -> std.ffi.CFn<fn(mut Machine, mut Cpu, u32) -> bool>;
+    @c_symbol("compare_let_in")
+    fn let_in() -> std.ffi.CFn<fn(mut Machine, mut Cpu, u32) -> bool>;
     @c_symbol("compare_sync")
     fn sync() -> std.ffi.CFn<fn(mut Machine, Cpu, u32) -> bool>;
     @c_symbol("compare_insn")
@@ -132,6 +187,10 @@ pub extern service Callbacks {
 pub fn keep_callbacks() needs { Callbacks } {
     let _ = Callbacks.read()
     let _ = Callbacks.write()
+    let _ = Callbacks.read_port()
+    let _ = Callbacks.write_port()
+    let _ = Callbacks.set_status()
+    let _ = Callbacks.let_in()
     let _ = Callbacks.sync()
     let _ = Callbacks.insn()
     let _ = Callbacks.block()

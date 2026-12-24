@@ -161,7 +161,7 @@ priv fn Rules.flag_problems(rules: Rules, source: Vec<Token>) -> Vec<str> {
     for step in steps(source) {
         let name = source[step.name].text
         if name.starts_with("flags_") { sets += 1 }
-        if name is "rts" | "jump" | "sync" | "call" { seen += 1 }
+        if name is "rts" | "rte" | "jump" | "sync" | "call" | "status" | "set_status" { seen += 1 }
     }
     for at in 1..source.len() {
         let is_last = source[at - 1].text == "return" || reads(source, at + 6, "}") || reads(source, at + 6, "; }")
