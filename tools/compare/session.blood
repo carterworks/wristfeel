@@ -84,6 +84,7 @@ pub fn Invalid.name(invalid: Invalid) -> str {
         .Left => "left",
         .WhilePerturbed => "perturbed_faults",
         .Endless => "no_return",
+        .Aliased => "aliased",
     }
 }
 
@@ -150,7 +151,7 @@ priv fn Session.show_endless(mut s: Session, m: Machine, token: Token, why: Inva
         }
         .TooLong(.TooManySyncs) => " within $MOST_SYNCS sync points",
         .TooLong(_) => " within $MOST_INSNS instructions",
-        .Fault | .Trap | .Left | .WhilePerturbed => return,
+        .Fault | .Trap | .Left | .WhilePerturbed | .Aliased => return,
     }
     s.endless_shown += 1
     if s.endless_shown <= MOST_ENDLESS_SHOWN {

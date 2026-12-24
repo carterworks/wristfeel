@@ -41,7 +41,8 @@ $(ROM):
 	$(error copy your own dump of Ristar (USA, Europe) to $(ROM))
 
 src/game/generated/names.blood: $(DEV) $(wildcard db/names/*.txt)
-src/game/generated/functions.blood: $(DEV) src/game/replacements.txt db/names/functions.txt
+src/game/generated/functions.blood: $(DEV) src/game/replacements.txt src/game/signatures.txt db/names/functions.txt \
+    $(wildcard src/game/hand/*.blood)
 # An unchanged file keeps its age, so that the games are not built again. The checks run several makes at once,
 # so each writes a file of its own first.
 src/game/generated/%.blood:
@@ -194,10 +195,10 @@ $(SITE_FILES): $(SITE)/%: web/%
 	cp $< $@
 
 # ---- checks ----
-.PHONY: test lint lint-blood lint-text test-blood test-movies test-speed test-sdl test-web rom-leaks movies-record speed-record verify next draft sync-points trap-to-db clean
+.PHONY: test lint lint-blood lint-text test-blood test-movies test-speed test-signatures test-sdl test-web rom-leaks movies-record speed-record verify next draft sync-points trap-to-db clean
 test:
 	@$(MAKE) all web-site linux-download
-	@timeout 20m $(MAKE) -k -j$(JOBS) --output-sync=target lint test-blood test-movies test-speed rom-leaks
+	@timeout 20m $(MAKE) -k -j$(JOBS) --output-sync=target lint test-blood test-movies test-speed test-signatures rom-leaks
 # These two play in real time, so nothing heavy may run beside them.
 	@timeout 20m $(MAKE) -k -j$(JOBS) --output-sync=target test-sdl test-web
 	@echo "PASS: test"
@@ -212,6 +213,9 @@ movies-record: build
 
 test-speed: build
 	$(DEV) speed
+
+test-signatures: $(DEV)
+	$(DEV) signatures
 
 # After a change that is worth more work for each frame, or a new compiler.
 speed-record: build

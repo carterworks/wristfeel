@@ -1,0 +1,106 @@
+/// How a function is compared that takes its parameters and gives its results as values, not in registers. Only what a
+/// call passes on counts, and what callers read at the end: every other register, and what the original keeps on its
+/// stack meanwhile, are its own business.
+namespace compare
+
+/// What passes between callers and a function.
+@repr(C)
+@derive(Copy, std.Json)
+pub struct Passed { pub entry: u32, pub takes: Locations, pub changes: Locations, pub gives: Locations }
+
+priv const MOST_CALLEES: u64 = 64
+/// How far below its return address the original may keep something.
+priv const OWN_STACK: u32 = 256
+priv const STACK_POINTER: u64 = 0xF << 60
+
+@repr(C)
+pub struct Values {
+    /// Not zero for such a function.
+    priv is_used: u8
+    priv gives: Locations
+    priv callee_count: u64
+    priv callees: [Passed; 64]
+}
+
+pub fn Values.fill(mut values: Values, own: Passed, callees: Vec<Passed>) fails { Failure } {
+    if callees.len() > MOST_CALLEES { fail Failure { message: "too many callees for the harness" } }
+    values.is_used = 1
+    values.gives = own.gives
+    values.callee_count = callees.len()
+    for index in 0..callees.len() { values.callees[index] = callees[index] }
+}
+
+@inline
+pub fn Values.are_used(values: Values) -> bool { values.is_used != 0 }
+
+priv fn Values.callee(values: Values, entry: u32) -> Passed {
+    for index in 0..values.callee_count {
+        if values.callees[index].entry == entry { return values.callees[index] }
+    }
+    Passed { entry, takes: ALL, changes: ALL, gives: ALL }
+}
+
+const ALL: Locations = Locations { registers: std.u64.MAX >> 4, flags: 0x1F }
+
+/// The bits of the register at `number` of which `locations` has the bytes.
+priv fn Locations.bits(locations: Locations, number: u64) -> u32 {
+    let bits: u32 = 0
+    for byte in 0u64..4 {
+        if locations.registers >> (4 * number + byte) & 1 != 0 { bits |= 0xFFu32 << (8 * byte.to_u32()) }
+    }
+    bits
+}
+
+/// Takes the registers and flags in `which` from `other`.
+pub fn Cpu.take(mut cpu: Cpu, other: Cpu, which: Locations) {
+    for number in 0u64..8 {
+        let data = which.bits(number)
+        cpu.d[number] = cpu.d[number] & ~data | other.d[number] & data
+        let address = which.bits(8 + number)
+        cpu.a[number] = cpu.a[number] & ~address | other.a[number] & address
+    }
+    if which.flags & 1 != 0 { cpu.x = other.x }
+    if which.flags & 2 != 0 { cpu.n = other.n }
+    if which.flags & 4 != 0 { cpu.z = other.z }
+    if which.flags & 8 != 0 { cpu.v = other.v }
+    if which.flags & 16 != 0 { cpu.c = other.c }
+}
+
+priv fn Cpu.only(cpu: Cpu, which: Locations) -> Cpu {
+    let kept = Cpu { d: [0u32; 8], a: [0u32; 8], x: 0, n: 0, z: 0, v: 0, c: 0, ..cpu }
+    kept.take(cpu, which)
+    kept
+}
+
+/// What of the registers counts at a record.
+pub fn Machine.counted(m: Machine, cpu: Cpu, pc: u32, kind: u32) -> Cpu {
+    if !m.tables.values.are_used() { return cpu }
+    let seen = cpu.only(if kind == IS_CALL { m.tables.values.callee(pc).takes } else { Locations {} })
+    Cpu { pc: 0, ..seen }
+}
+
+pub fn Machine.counted_at_end(m: Machine, cpu: Cpu) -> Cpu {
+    if !m.tables.values.are_used() { return cpu }
+    let gives = m.tables.values.gives
+    cpu.only(Locations { registers: gives.registers | STACK_POINTER, ..gives })
+}
+
+pub fn Machine.changed_by(m: Machine, callee: u32) -> Locations {
+    if m.tables.values.are_used() { m.tables.values.callee(callee).changes } else { ALL }
+}
+
+/// Whether the original may keep something at `address` that the rewrite has in a variable.
+@inline
+pub fn Machine.is_own_stack(m: Machine, address: u32) -> bool {
+    m.tables.values.are_used() && is_ram(address)
+        && m.start.cpu.a[7].wrapping_sub(address).wrapping_sub(1) & 0xFFFF < OWN_STACK
+}
+
+/// Makes what is left of the original's own stack the same on both sides.
+pub fn Machine.forget_own_stack(mut m: Machine) {
+    if !m.tables.values.are_used() { return }
+    for below in 1u32..OWN_STACK + 1 {
+        let address = m.start.cpu.a[7].wrapping_sub(below)
+        m.runs[m.side].ram.change_byte(mut m.start.ram, address, 0)
+    }
+}

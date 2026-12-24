@@ -189,7 +189,7 @@ pub fn effects_of(insn: translator.Insn) -> compare.Effects {
         .Negx | .Nbcd | .Addx | .Subx | .Abcd | .Sbcd => {
             add(mut effects, result_and_x, both.with(of_flags(X | Z)))
         }
-        .Ext => add(mut effects, result, sets),
+        .Ext => add(mut effects, result, of_data(register, size / 2)),
         .Exg => {
             let first = used(insn.src, 4)
             let second = used(insn.dst, 4)
@@ -197,7 +197,14 @@ pub fn effects_of(insn: translator.Insn) -> compare.Effects {
             add(mut effects, second, first)
         }
         .Asl | .Asr | .Lsl | .Lsr | .Rol | .Ror | .Roxl | .Roxr => shift(mut effects, insn, size),
-        .Mulu | .Muls | .Divu | .Divs | .Swap => on_whole_register(mut effects, insn, source),
+        .Swap => {
+            let low = of_data(register, 2)
+            let high = of_registers(low.registers << 2)
+            add(mut effects, low, high)
+            add(mut effects, high, low)
+            add(mut effects, of_flags(NZVC), low.with(high))
+        }
+        .Mulu | .Muls | .Divu | .Divs => on_whole_register(mut effects, insn, source),
         .Scc => add(mut effects, sets, condition_flags(insn)),
         .Dbcc => {
             let counter = of_data(register, 2)

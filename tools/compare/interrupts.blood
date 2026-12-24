@@ -80,7 +80,7 @@ pub fn Machine.settle(mut m: Machine, address: u32) {
     let at = address & 0xFFFF
     let last = m.interrupts.last
     let from = std.num.max(m.interrupts.settled[at], m.interrupts.before)
-    if from == last { return }
+    if from == last || m.is_own_stack(0xFF_0000 | at) { return }
     m.interrupts.settled[at] = last
     let below = m.interrupts.stack.wrapping_sub(at) & 0xFFFF
     if m.interrupts.has_frame && below >= 1 && below <= FRAME_SIZE {

@@ -1,31 +1,27 @@
 namespace game
 
-priv const PLAYER_VALUE_0417D0: u8 = 9
+priv const PLAYER_SUBSTATE_0417D0: u8 = 9
 priv const TOUCH_BIT_0_0417D0: u8 = 0x01
 priv const NEXT_PHASE_0417D0: u8 = 1
 
-pub fn terrain_slope_class_13_set_player_substate_9(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn terrain_slope_class_13_set_player_substate_9(mut m: Machine, object: u32, player: u32)
+    needs { Game } fails { Dropped } {
     m.sync(0x0417D0)?
 
-    let object = m.cpu.a[0].long()
-    let player = m.cpu.a[1].long()
     player_object_layout.INTERACTION_MODE.write(mut m, player, 0)
-    player_object_layout.SUBSTATE.write(mut m, player, PLAYER_VALUE_0417D0)
+    player_object_layout.SUBSTATE.write(mut m, player, PLAYER_SUBSTATE_0417D0)
     let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object) & ~TOUCH_BIT_0_0417D0
     level_object.TOUCH_FLAGS.write(mut m, object, touch_flags)
 
     let countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
     let remaining = countdown.wrapping_sub(1)
     level_object.CONTACT_COUNTDOWN.write(mut m, object, remaining)
-    m.flags_sub(countdown, 1)
     if countdown > 1 {
         m.charge(70 + 112 + 112 + 140 + 112 + 56 + 112)
-        return m.rts()
+        return
     }
 
     level_object.CONTACT_COUNTDOWN.write(mut m, object, 0)
     level_object.PHASE.write(mut m, object, NEXT_PHASE_0417D0)
-    m.flags_move(NEXT_PHASE_0417D0)
     m.charge(70 + 112 + 112 + 140 + 112 + 70 + 112 + 112 + 112)
-    m.rts()
 }

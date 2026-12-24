@@ -10,40 +10,31 @@ priv const SLOWING_STEP: u16 = 0x18
 priv const ENDED_SUBSTATE: u8 = 1
 priv const BUTTON_SUBSTATE: u8 = 2
 
-pub fn player_state_exit_by_frames(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn player_state_exit_by_frames(mut m: Machine, player: u32) needs { Game } fails { Dropped } {
     m.sync(0x01A038)?
 
-    let player = m.cpu.a[0].long()
     let frames = player_object_layout.STATE_FRAMES.read(mut m, player)
-    m.flags_cmp(frames, LAST_STEADY_FRAME)
     m.charge(112)
     if frames <= LAST_STEADY_FRAME {
         m.charge(70)
     } else {
         let direction = pad_state_bytes.HELD.read(mut m, PAD1_STATE.address) & DIRECTION_BITS_01A038
-        m.cpu.d[0].set_long(direction.to_u32())
-        m.flags_move(direction)
         m.charge(56 + 28 + 84)
         if direction == 0 {
             m.charge(70)
         } else {
-            m.cpu.a[1].set_long(PLAYER_HELD_DIRECTION_ANGLE_TABLE)
             let angle = read_byte(mut m, PLAYER_HELD_DIRECTION_ANGLE_TABLE + direction.to_u32())
-            m.cpu.d[0].set_long(angle.to_u32())
             let aim = player_object_layout.AIM_ANGLE.read(mut m, player)
-            m.flags_cmp(angle, aim)
             m.charge(56 + 84 + 98 + 84)
             if angle != aim {
                 player_object_layout.SUBSTATE.write(mut m, player, ENDED_SUBSTATE)
-                m.flags_move(ENDED_SUBSTATE)
                 m.charge(70 + 112 + 112)
-                return m.rts()
+                return
             }
             m.charge(56)
         }
     }
     let frames = player_object_layout.STATE_FRAMES.read(mut m, player)
-    m.flags_cmp(frames, FIRST_SLOWING_FRAME)
     m.charge(112)
     if frames < FIRST_SLOWING_FRAME {
         m.charge(70)
@@ -51,36 +42,28 @@ pub fn player_state_exit_by_frames(mut m: Machine) -> Exit needs { Game } fails 
         let speed = player_object_layout.GROUND_SPEED.read(mut m, player)
         let slowed = speed.wrapping_sub(SLOWING_STEP)
         player_object_layout.GROUND_SPEED.write(mut m, player, slowed)
-        m.flags_sub(speed, SLOWING_STEP)
         m.charge(56 + 140)
     }
 
     m.sync(0x01A066)?
     let frames = player_object_layout.STATE_FRAMES.read(mut m, player)
-    m.flags_cmp(frames, FINAL_FRAME)
     if frames == FINAL_FRAME {
         player_object_layout.SUBSTATE.write(mut m, player, ENDED_SUBSTATE)
-        m.flags_move(ENDED_SUBSTATE)
         m.charge(112 + 70 + 112 + 112)
-        return m.rts()
+        return
     }
     let buttons = pad_state_bytes.HELD.read(mut m, PAD1_STATE.address) & ACTION_BUTTONS
-    m.cpu.d[0].set_byte(buttons)
-    m.flags_move(buttons)
     m.charge(112 + 56 + 84 + 56)
     if buttons == 0 {
         m.charge(56 + 112)
-        return m.rts()
+        return
     }
     let frames = player_object_layout.STATE_FRAMES.read(mut m, player)
-    m.flags_cmp(frames, LAST_BUTTON_LOCK_FRAME)
     m.charge(70 + 112)
     if frames <= LAST_BUTTON_LOCK_FRAME {
         m.charge(56 + 112)
-        return m.rts()
+        return
     }
     player_object_layout.SUBSTATE.write(mut m, player, BUTTON_SUBSTATE)
-    m.flags_move(BUTTON_SUBSTATE)
     m.charge(70 + 112 + 112)
-    m.rts()
 }

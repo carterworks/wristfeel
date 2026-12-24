@@ -85,6 +85,7 @@ priv fn build_harness(work: str) -> str needs { std.sys.Host, std.tasks.Tasks } 
 pub struct Subject {
     pub entry: i64
     name: str
+    is_of_values: bool
     files: Vec<HandFile>
     /// The original in C.
     translated: str
@@ -106,6 +107,7 @@ priv fn group_with(groups: Vec<Group>, index: u64) -> u64 {
 /// function, so that the others are compared all the same.
 priv fn build_groups(
     subjects: Vec<Subject>,
+    signatures: Vec<dev.signatures.Signature>,
     names: str,
     work: str,
     harness: str,
@@ -116,7 +118,7 @@ priv fn build_groups(
         if start == end { continue }
         let directory = "$work/group-$start-$end"
         dev.system.fresh_directory(directory)?
-        let built = try build_programs(subjects[start..end], names, directory, harness)
+        let built = try build_programs(subjects[start..end], signatures, names, directory, harness)
         if built is .Err(_) && end - start > 1 {
             let middle = (start + end) / 2
             pending.push((middle, end))
@@ -133,12 +135,16 @@ priv fn build_groups(
 priv fn write_package(
     directory: str,
     subjects: [Subject],
+    signatures: Vec<dev.signatures.Signature>,
     names: str,
 ) needs { std.sys.Fs, std.sys.Process } fails { dev.Failure } {
     dev.system.fresh_directory(directory)?
     let rewritten: Vec<compare.Rewritten> = []
-    for Subject { entry, name, files, .. } in subjects {
-        rewritten.push(compare.Rewritten { name: name.clone(), symbol: translator.hand_symbol(entry) })
+    let of_values: Set<i64> = []
+    for Subject { entry, name, is_of_values, files, .. } in subjects {
+        if is_of_values { of_values.insert(entry) }
+        let name = if is_of_values { "call.enter_$name" } else { name.clone() }
+        rewritten.push(compare.Rewritten { name, symbol: translator.hand_symbol(entry) })
         for file in files { dev.system.write_text("$directory/${file.stem()}.blood", file.text)? }
     }
     for file in compare.rewrite_files(rewritten) { dev.system.write_text("$directory/${file.name}", file.text)? }
@@ -146,6 +152,8 @@ priv fn write_package(
         dev.system.write_text("$directory/$file", dev.system.read_text("src/platform/$file")?)?
     }
     dev.system.write_text("$directory/names.blood", names)?
+    let calls = dev.signatures.text(signatures, .Harness, of_values)
+    dev.system.write_text("$directory/call.blood", calls)?
     let _ = run_tool("blood", "build game.main --emit ir -o ir", [], directory)?
 }
 
@@ -162,11 +170,12 @@ priv fn check_object(directory: str, object: str) needs { std.sys.Process } fail
 /// Builds one program for each way to compare the functions.
 priv fn build_programs(
     subjects: [Subject],
+    signatures: Vec<dev.signatures.Signature>,
     names: str,
     directory: str,
     harness: str,
 ) needs { std.sys.Host, std.tasks.Tasks } fails { dev.Failure } {
-    write_package("$directory/source", subjects, names)?
+    write_package("$directory/source", subjects, signatures, names)?
     let flags = compiler_flags("$directory/source/ir")?
     let checked_flags = flags.replace("-O3", compare.CHECKED_REWRITE)
     // Each is what clang is given, the object it makes, and whether that holds rewrites as the game does.

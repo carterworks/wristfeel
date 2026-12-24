@@ -7,49 +7,39 @@ priv const DEATH_LATCH_BIT: u8 = 0x01
 priv const DYING_ACTION: u8 = 0x0C
 priv const DYING_TERRAIN: u8 = 3
 
-pub fn player_kill_below_kill_line(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn player_kill_below_kill_line(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x01241E)?
 
     let state = player_object_layout.STATE.read(mut m, PLAYER_OBJECT) & STATE_MASK_01241E
-    m.cpu.d[0].set_word(state.to_u16())
-    m.flags_cmp(state, STATE_DYING)
     if state == STATE_DYING {
         m.charge(84 + 56 + 56 + 70 + 112)
-        return m.rts()
+        return
     }
 
     let player = short_address(PLAYER_OBJECT)
-    m.cpu.a[1].set_long(player)
     let line = KILL_LINE_Y.read(mut m)
     let threshold = line.wrapping_sub(KILL_MARGIN)
-    m.cpu.x.set(line < KILL_MARGIN)
-    m.cpu.d[0].set_word(threshold)
     let player_y = player_object_layout.Y.read(mut m, player)
-    m.flags_cmp(threshold, player_y)
     m.charge(84 + 56 + 56 + 56 + 56 + 84 + 56 + 84)
     if threshold.to_i16() > player_y.to_i16() {
         m.charge(70 + 112)
-        return m.rts()
+        return
     }
     m.charge(56)
 
     m.sync(0x01243E)?
     let latch = PLAYER_DEATH_LATCH.read(mut m)
-    m.cpu.z.set(latch & DEATH_LATCH_BIT == 0)
     PLAYER_DEATH_LATCH.write(mut m, latch | DEATH_LATCH_BIT)
     if latch & DEATH_LATCH_BIT != 0 {
         m.charge(168 + 70 + 112)
-        return m.rts()
+        return
     }
 
     player_object_layout.STATE.write(mut m, player, STATE_DYING)
     OBJECT_NEXT_ACTION.write(mut m, DYING_ACTION)
     let health = player_object_layout.HEALTH.read(mut m, player)
     player_object_layout.HEALTH.write(mut m, player, health.wrapping_sub(1))
-    m.flags_sub(health, 1)
     player_object_layout.TERRAIN.write(mut m, player, DYING_TERRAIN)
     HUD_WRITE_ONLY_FLAG.write(mut m, 1)
-    m.flags_move(1u8)
     m.charge(168 + 56 + 112 + 140 + 112 + 112 + 112 + 112)
-    m.rts()
 }

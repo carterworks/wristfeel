@@ -6,6 +6,8 @@ priv struct Checker {
     code: view Code
     checkable: Checkable
     files: HandFiles
+    signatures: Vec<dev.signatures.Signature>
+    passages: Map<i64, Passage>
     /// What the names in db/names stand for.
     numbers: Map<str, str>
     work: str
@@ -101,12 +103,49 @@ priv fn Checker.prepare(checker: Checker, entry: i64) -> Subject needs { std.sys
     let states = "$HAND_WRITTEN/${files[0].stem()}.states.txt"
     let has_states = std.sys.Fs.exists(states) catch { error => fail dev.system.failed(error) }
     let by_hand = if has_states { states_by_hand(dev.system.read_text(states)?)? } else { [] }
+    let is_of_values = dev.signatures.is_of_values(files[0].text)
     let case = original.case(
         checker.code, function, checker.checkable.ports, judged.numbers, stops_in(files)?, by_hand,
         checker.request.seed,
     )?
+    if is_of_values { checker.add_values(function, mut case)? }
     dev.system.write_text(checker.case_file(entry), std.json.encode(case))?
-    Subject { entry, name, files, translated: rules.translated, impossible: impossible_in(case) }
+    Subject { entry, name, is_of_values, files, translated: rules.translated, impossible: impossible_in(case) }
+}
+
+/// Lets the harness look only at what passes in and out of a function of values, and of those it calls.
+priv fn Checker.add_values(checker: Checker, function: Function, mut case: compare.Case) fails { dev.Failure } {
+    let callees: Vec<i64> = []
+    for call in function.calls { callees.append_move(checker.code.callees(call)) }
+    for exit in function.exits { callees.append_move(checker.code.left_to(exit)) }
+    let entry = function.entry()
+    let .Some(own) = checker.passages.get_view(entry) else {
+        fail dev.Failure { message: "it may not return to its caller, so it cannot give a value" }
+    }
+    if !checker.signatures.view_of().any({ signature => signature.entry == entry }) {
+        fail dev.Failure { message: "add '${translator.hex06(entry)} ${own.signature}' to src/game/signatures.txt" }
+    }
+    case.values = .Some(own.passed)
+    for callee in sorted_set(move callees) {
+        let .Some(passage) = checker.passages.get_view(callee) else {
+            fail dev.Failure { message: "${translator.hex06(callee)} may not return to its caller" }
+        }
+        case.callees.push(passage.passed)
+    }
+}
+
+/// The list of signatures is what the original does.
+fn check_signatures(
+    signatures: Vec<dev.signatures.Signature>, passages: Map<i64, Passage>,
+) fails { dev.Failure } {
+    for signature in signatures {
+        let .Some(passage) = passages.get_view(signature.entry) else {
+            fail dev.Failure { message: "${signature.name} may not return to its caller, so it has no signature" }
+        }
+        if passage.signature != signature.text {
+            fail dev.Failure { message: "src/game/signatures.txt: ${signature.name} is ${passage.signature}" }
+        }
+    }
 }
 
 priv fn Checker.case_file(checker: Checker, entry: i64) -> str {
@@ -152,7 +191,10 @@ pub fn run(arguments: Vec<str>) needs { std.sys.Host, std.tasks.Tasks } fails { 
     let names = dev.names.text()?
     let numbers = numbers_by_name(names)
     let checkable = original.checkable(code)
-    let checker = Checker { original, code, checkable, files, numbers, work, request }
+    let signatures = dev.signatures.read(original.names)?
+    let passages = passages(code, original.database)?
+    check_signatures(signatures, passages)?
+    let checker = Checker { original, code, checkable, files, signatures, passages, numbers, work, request }
     let functions = checker.request.functions.clone()
     let done: Map<i64, Result<Compared, dev.Failure>> = []
     checker.compare_all(functions, names, mut done)?
@@ -186,7 +228,7 @@ priv fn Checker.compare_all(
     if subjects.is_empty() { return }
     let groups = std.sys.Fs.with_lock(BUILD_LOCK, .Exclusive) {
         let harness = build_harness(checker.work)?
-        build_groups(subjects, names, checker.work, harness)?
+        build_groups(subjects, checker.signatures, names, checker.work, harness)?
     } catch {
         dev.Failure { message } => fail dev.Failure { message }
         std.sys.IoError { kind, path } => fail dev.system.failed(std.sys.IoError { kind, path })

@@ -17,7 +17,7 @@ pub fn Difference.reason(found: Difference) -> str {
             .Fault => "candidate_fault",
             .Trap => "candidate_trap",
             .TooManyInsns | .TooManySyncs | .TooManyBlocks => "candidate_budget",
-            .None | .Endless | .Left | .Exit | .Reached => "left_function",
+            .None | .Endless | .Left | .Exit | .Reached | .Aliased => "left_function",
         },
         .ExtraRead(_) => "extra_read",
         .ExitKind => "exit_kind",
@@ -185,7 +185,7 @@ priv fn print_stop(stop: Stop, fault: Fault) needs { std.sys.Stdio } {
             let budget = "the instruction or sync budget"
             say("  candidate exceeded $budget (the original stayed within them)")
         }
-        .None | .Endless | .Left | .Exit | .Reached => say("  candidate left the function"),
+        .None | .Endless | .Left | .Exit | .Reached | .Aliased => say("  candidate left the function"),
     }
 }
 

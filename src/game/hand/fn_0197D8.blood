@@ -7,76 +7,58 @@ priv const MAX_RISE: u16 = 0xFE00
 priv const RISE_BLOCKED_BIT: u8 = 0x08
 priv const BRAKE_INDEX_SHIFT: u16 = 8
 
-pub fn player_velocity_drag_and_rise(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn player_velocity_drag_and_rise(mut m: Machine, player: u32) needs { Game } fails { Dropped } {
     m.sync(0x0197D8)?
-    let player = m.cpu.a[0].long()
     let velocity_x = object_slot.VELOCITY_X.read(mut m, player)
-    m.flags_move(velocity_x)
     m.charge(84)
     if velocity_x == 0 {
         m.charge(70)
     } else if velocity_x.to_i16() > 0 {
         let slowed = velocity_x.wrapping_sub(DRAG_STEP)
         object_slot.VELOCITY_X.write(mut m, player, slowed)
-        m.flags_sub(velocity_x, DRAG_STEP)
         m.charge(56 + 70 + 112)
         if slowed.to_i16() >= 0 {
             m.charge(70)
         } else {
             object_slot.VELOCITY_X.write(mut m, player, 0)
-            m.flags_move(0u16)
             m.charge(56 + 112)
         }
     } else {
         let slowed = velocity_x.wrapping_add(DRAG_STEP)
         object_slot.VELOCITY_X.write(mut m, player, slowed)
-        m.flags_add(velocity_x, DRAG_STEP)
         m.charge(56 + 56 + 112)
         if slowed.to_i16() < 0 {
             m.charge(70)
         } else {
             object_slot.VELOCITY_X.write(mut m, player, 0)
-            m.flags_move(0u16)
             m.charge(56 + 112 + 70)
         }
     }
     let level_flag = player_object_layout.LEVEL_FLAG.read(mut m, player)
-    m.cpu.z.set(level_flag & RISE_BLOCKED_BIT == 0)
     if level_flag & RISE_BLOCKED_BIT != 0 {
         m.charge(112 + 70 + 112)
-        return m.rts()
+        return
     }
     m.charge(112 + 56)
     m.sync(0x019802)?
 
-    let player = m.cpu.a[0].long()
     let velocity_y = object_slot.VELOCITY_Y.read(mut m, player)
-    m.cpu.d[0].set_word(velocity_y)
-    m.flags_cmp(velocity_y, FAST_FALL)
     if velocity_y.to_i16() > FAST_FALL.to_i16() {
         let brake_index = velocity_y >> BRAKE_INDEX_SHIFT
         let brake_offset = brake_index + brake_index
-        m.flags_add(brake_index, brake_index)
-        m.cpu.a[1].set_long(PLAYER_FALL_BRAKE_TABLE)
         let brake = read_word(mut m, PLAYER_FALL_BRAKE_TABLE + brake_offset.to_u32())
-        m.cpu.d[0].set_word(brake)
         let current = object_slot.VELOCITY_Y.read(mut m, player)
         let braked = current.wrapping_sub(brake)
         object_slot.VELOCITY_Y.write(mut m, player, braked)
-        m.flags_sub(current, brake)
         m.charge(84 + 56 + 70 + 42 + 112 + 28 + 84 + 98 + 112 + 112)
-        return m.rts()
+        return
     }
     let risen = velocity_y.wrapping_sub(RISE_STEP_0197D8)
     object_slot.VELOCITY_Y.write(mut m, player, risen)
-    m.flags_sub(velocity_y, RISE_STEP_0197D8)
-    m.flags_cmp(risen, MAX_RISE)
     if risen.to_i16() > MAX_RISE.to_i16() {
         m.charge(84 + 56 + 56 + 112 + 112 + 70 + 112)
-        return m.rts()
+        return
     }
     object_slot.VELOCITY_Y.write(mut m, player, MAX_RISE)
-    m.flags_move(MAX_RISE)
     m.charge(84 + 56 + 56 + 112 + 112 + 56 + 112 + 112)
-    m.rts()
 }

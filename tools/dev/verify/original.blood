@@ -17,19 +17,28 @@ pub struct Original {
 
 pub fn failed(move error: translator.Error) -> dev.Failure { dev.Failure { message: error.message } }
 
+pub fn address_of(text: str) -> i64 fails { dev.Failure } {
+    translator.parse_hex(text) catch { error => fail failed(move error) }
+}
+
+pub fn function_names() -> Map<i64, str> needs { std.sys.Fs } fails { dev.Failure } {
+    let names: Map<i64, str> = []
+    let listed = dev.system.read_text("db/names/functions.txt")?
+    for line in translator.content_lines(listed) {
+        let fields = dev.system.words(line.text)
+        if fields.len() > 1 { names.insert(address_of(fields[0])?, fields[1].clone()) }
+    }
+    names
+}
+
 pub fn Original.read() -> Original needs { std.sys.Fs } fails { dev.Failure } {
     let rom = dev.system.read("rom/ristar.md")?
     let impossible = impossible_edges()?
     let ports = passed_ports()?
-    let listed_names = dev.system.read_text("db/names/functions.txt")?
+    let names = function_names()?
     try {
         let database = translator.Database.from_repository(".")?
         let program = translator.original_program(rom, database)?
-        let names: Map<i64, str> = []
-        for line in translator.content_lines(listed_names) {
-            let fields = dev.system.words(line.text)
-            if fields.len() > 1 { names.insert(translator.parse_hex(fields[0])?, fields[1].clone()) }
-        }
         let sync = translator.sync_lists(database.replacements)?
         Original { rom, database, program, sync, names, impossible, ports }
     } catch { error => fail failed(move error) }
