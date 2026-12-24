@@ -1,0 +1,23 @@
+/// Writes each jump to a computed address once, in the form of db/indirect.txt. Not for the decompiled build: there
+/// every call that hand-written code makes counts as one, and they are more than are kept.
+namespace native
+
+pub struct JumpLog {
+    file: File
+    known: Set<(u8, u32, u32)>
+    count: u32
+}
+
+pub fn JumpLog.create(path: str) -> JumpLog needs { std.sys.Fs } fails { std.sys.IoError } {
+    JumpLog { file: File.create(path)?, known: [], count: 0 }
+}
+
+pub fn JumpLog.record(mut log: JumpLog, jumps: platform.jumps.Jumps) needs { System } {
+    assert jumps.count.wrapping_sub(log.count) <= platform.jumps.KEPT
+    while log.count != jumps.count {
+        let jump = jumps.last[log.count % platform.jumps.KEPT]
+        log.count = log.count.wrapping_add(1)
+        if !log.known.insert((jump.kind, jump.from, jump.to)) { continue }
+        log.file.write("${letter(jump.kind)} ${platform.hex(jump.from, 6)} ${platform.hex(jump.to, 6)}\n")
+    }
+}

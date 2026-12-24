@@ -1,6 +1,7 @@
 /// Replays the movies: the exact build must match tests/movies.sha256, and the hand-written functions must
 /// match the original code, in picture, memory, registers and sound of every frame. What is left just below the stack
-/// pointer counts only for the exact build: hand-written functions that take values push less.
+/// pointer counts only for the exact build: hand-written functions that take values push less. Every jump and
+/// call through a pointer must be in db/, because the signatures of functions are worked out from what is there.
 namespace dev.movies
 
 const GOLDEN: str = "tests/movies.sha256"
@@ -15,10 +16,12 @@ priv struct Movie {
     frames: u64
 }
 
-/// What a build made of a movie: one digest of its frame hashes and its sound, and the hashes.
+/// What a build made of a movie: one digest of its frame hashes and its sound, the hashes, and the
+/// computed jumps of the exact build.
 priv struct Replay {
     digest: str
     hashes: str
+    jumps: str
 }
 
 priv struct Task {
@@ -76,7 +79,13 @@ priv fn replay(task: Task) -> Replay needs { std.sys.Fs, std.sys.Process } fails
         "--rom", resolve("rom/ristar.md")?, "--movie", task.movie.path.clone(), "--frames", "${task.movie.frames}",
         "--out", out.clone(), "--wav", wav.clone(),
     ]
-    if binary != EXACT { command.args.push("--ignore-stack-leftovers") }
+    let jumps = "$out/jumps.txt"
+    if binary == EXACT {
+        command.args.push("--jumps")
+        command.args.push(jumps.clone())
+    } else {
+        command.args.push("--ignore-stack-leftovers")
+    }
     let result = std.sys.Process.run_status(command) catch { error => fail dev.system.failed(error) }
     if !(result.status is .Code(0)) {
         fail dev.Failure { message: "$binary: ${result.status}: ${result.stderr}" }
@@ -86,7 +95,11 @@ priv fn replay(task: Task) -> Replay needs { std.sys.Fs, std.sys.Process } fails
     digest.update(dev.system.read(wav)?)
     digest.update(hashes)
     std.sys.Fs.remove(wav) catch { error => fail dev.system.failed(error) }
-    Replay { digest: dev.system.hex_of(digest.finish()), hashes }
+    Replay {
+        digest: dev.system.hex_of(digest.finish()),
+        hashes,
+        jumps: if binary == EXACT { dev.system.read_text(jumps)? } else { "" },
+    }
 }
 
 /// The replays of `tasks`, in the same order.
@@ -118,10 +131,46 @@ priv fn finished(replay: Result<Replay, dev.Failure>) -> Replay fails { dev.Fail
     }
 }
 
-priv fn compare(movie: Movie, golden: Map<str, str>, replays: [Result<Replay, dev.Failure>]) fails { dev.Failure } {
+/// An interrupt comes from anywhere, so its jump is not in db/.
+priv fn unlisted(jumps: str, listed: Vec<std.BTreeMap<i64, Vec<i64>>>) -> Vec<str> fails { translator.Error } {
+    let found: Vec<str> = []
+    for jump in jumps.lines() {
+        let words = dev.system.words(jump)
+        if words[0] == "v" { continue }
+        let site = translator.parse_hex(words[1])?
+        let target = translator.parse_hex(words[2])?
+        let is_listed = false
+        for targets in listed { is_listed = is_listed || (targets.get_cloned(site) ?? []).contains(target) }
+        if !is_listed { found.push(jump.clone()) }
+    }
+    found
+}
+
+priv fn listed(indirect: str, tables: str) -> Vec<std.BTreeMap<i64, Vec<i64>>> fails { translator.Error } {
+    [dev.verify.read_targets(indirect, 1, 2)?, dev.verify.read_targets(tables, 0, 2)?]
+}
+
+test "a jump must be listed for the place that it is from" {
+    let indirect = "# c|j SITE TARGET\nc 000100 000200\n"
+    let tables = "# SITE BASE TARGET...\n000300 000400 000500 000600\n"
+    let listed = listed(indirect, tables)?
+    let jumps = "v 000100 000500\nc 000100 000200\nj 000300 000600\nc 000100 000600\nj 000300 000400\n"
+    assert unlisted(jumps, listed)? == ["c 000100 000600", "j 000300 000400"]
+}
+
+priv fn compare(
+    movie: Movie,
+    golden: Map<str, str>,
+    listed: Vec<std.BTreeMap<i64, Vec<i64>>>,
+    replays: [Result<Replay, dev.Failure>],
+) fails { dev.Failure } {
     let exact = finished(replays[0])?
     if (golden.get_cloned(movie.name) ?? "") != exact.digest {
         fail dev.Failure { message: "the exact build differs from $GOLDEN" }
+    }
+    let unlisted = unlisted(exact.jumps, listed) catch { error => fail dev.Failure { message: error.message } }
+    if !unlisted.is_empty() {
+        fail dev.Failure { message: "db/indirect.txt must have ${std.text.join(unlisted, ", ")}" }
     }
     let decomp = finished(replays[1])?
     let reference = finished(replays[2])?
@@ -144,6 +193,10 @@ pub fn check(all: bool) needs { std.sys.Host, std.tasks.Tasks } fails { dev.Fail
     let movies = longest_first()?
     movies.retain { movie => all || (!movie.name.contains("/") && movie.frames <= QUICK_FRAMES) }
     let golden = golden()?
+    let listed = try {
+        let database = translator.Database.from_repository(".")?
+        listed(database.indirect, database.tables)?
+    } catch { error => fail dev.Failure { message: error.message } }
     let tasks: Vec<Task> = []
     for movie in movies {
         for binary in [EXACT, DECOMP, REFERENCE] {
@@ -156,7 +209,7 @@ pub fn check(all: bool) needs { std.sys.Host, std.tasks.Tasks } fails { dev.Fail
     for index in 0..movies.len() {
         let movie = movies[index]
         frames += movie.frames
-        let result = try compare(movie, golden, replays.view_of()[3 * index..3 * index + 3])
+        let result = try compare(movie, golden, listed, replays.view_of()[3 * index..3 * index + 3])
         if result is .Err(failure) {
             failures += 1
             dev.system.print("${movie.name}: ${failure.message}\n")?

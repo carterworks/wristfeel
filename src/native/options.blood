@@ -6,6 +6,7 @@ pub struct Options {
     movie: Option<str> = .None
     out: Option<str> = .None
     wav: Option<str> = .None
+    jumps: Option<str> = .None
     session_dir: Option<str> = .None
     frames: u32 = 0
     frame_every: u32 = 0
@@ -27,6 +28,7 @@ priv const USAGE: str = """
       --frame-every K     write every K-th frame as a PPM
       --scale N           window scale (default 3)
       --wav FILE          write the game's audio as a 48 kHz stereo WAV
+      --jumps FILE        write each jump to a computed address once
     """
 priv const WINDOW_USAGE: str = """
       --session-dir DIR   record the session's inputs there (default: ristar/sessions/ in the folder for your data)
@@ -63,6 +65,7 @@ pub fn parse_options(arguments: Vec<str>, is_interactive: bool) -> Options fails
             "--movie" => options.movie = .Some(value)
             "--out" => options.out = .Some(value)
             "--wav" => options.wav = .Some(value)
+            "--jumps" => options.jumps = .Some(value)
             "--session-dir" => options.session_dir = .Some(value)
             "--frames" => options.frames = number(name, value)?
             "--frame-every" => options.frame_every = number(name, value)?
@@ -74,7 +77,8 @@ pub fn parse_options(arguments: Vec<str>, is_interactive: bool) -> Options fails
 
 priv fn takes_value(name: str) -> bool {
     match name {
-        "--rom" | "--movie" | "--out" | "--wav" | "--session-dir" | "--frames" | "--frame-every" | "--scale" => true
+        "--rom" | "--movie" | "--out" | "--wav" | "--jumps" => true
+        "--session-dir" | "--frames" | "--frame-every" | "--scale" => true
         _ => false
     }
 }

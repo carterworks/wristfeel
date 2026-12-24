@@ -1,7 +1,8 @@
-/// The last jumps to computed addresses, for the trap report.
+/// The last jumps to computed addresses, for the trap report and the log of jumps.
 namespace platform.jumps
 
-pub const KEPT: u32 = 32
+/// More than the game makes in a frame.
+pub const KEPT: u32 = 4096
 
 @repr(C)
 @derive(Copy)
@@ -14,7 +15,7 @@ pub struct Jump {
 /// The newest is at `count - 1`, modulo how many are kept.
 @repr(C)
 pub struct Jumps {
-    pub last: [Jump; 32]
+    pub last: [Jump; 4096]
     pub count: u32
 }
 
