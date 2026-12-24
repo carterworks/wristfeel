@@ -1,10 +1,8 @@
 namespace game
 
-pub fn z80_bus_release(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn z80_bus_release(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x0063F8)?
 
     Z80_BUS_CONTROL.write_word(mut m, 0)
-    m.flags_move(0u16)
     m.charge(140 + 112)
-    m.rts()
 }

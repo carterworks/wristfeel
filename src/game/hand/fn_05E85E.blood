@@ -1,16 +1,13 @@
 namespace game
 
-pub fn level_scene_phase_2_if_flag_5(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn level_scene_phase_2_if_flag_5(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x05E85E)?
 
     let layout_flag = object_pair_position_layout.FLAG.read(mut m, OBJECT_PAIR_POSITION.address)
     if layout_flag == 0 {
-        m.flags_move(layout_flag)
         m.charge(84 + 70 + 112)
     } else {
         SCENE_PHASE.write(mut m, 2)
-        m.flags_move(2u16)
         m.charge(84 + 56 + 112 + 112)
     }
-    m.rts()
 }

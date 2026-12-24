@@ -2,27 +2,22 @@ namespace game
 
 priv const JITTER_INDEX_MASK: u8 = 0x0E
 
-pub fn object_place_x_by_substate_with_jitter(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_place_x_by_substate_with_jitter(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x027338)?
 
-    let object = m.cpu.a[0].long()
     object_slot.POSITION_X.write(mut m, object, 0)
     object_slot.POSITION_Y.write(mut m, object, 0)
 
     let substate = level_object.SUBSTATE.read(mut m, object).to_u16()
     let base_index = substate * 2
-    m.flags_add(substate, substate)
     let base_x = read_word(mut m, OBJECT_X_BY_SUBSTATE_TABLE + base_index.to_u32())
     level_object.X.write(mut m, object, base_x)
 
     let frame_low = frame_counter_layout.LOW_BYTE.read(mut m, FRAME_COUNTER.address)
     let jitter_index = frame_low & JITTER_INDEX_MASK
     let jitter = read_word(mut m, OBJECT_X_JITTER_TABLE + jitter_index.to_u32())
-    m.cpu.d[0].set_long(jitter.to_u32())
     let x = base_x.wrapping_add(jitter)
     level_object.X.write(mut m, object, x)
-    m.flags_add(base_x, jitter)
 
     m.charge(168 + 168 + 28 + 84 + 28 + 154 + 84 + 56 + 98 + 112 + 112)
-    m.rts()
 }

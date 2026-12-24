@@ -8,10 +8,9 @@ priv const RESUME_STATE_0230F4: u8 = 0x18
 priv const START_ANIMATION_0230F4: u16 = 4
 priv const SCORE_RECORD_0230F4: u16 = 0x0D
 
-pub fn routine_410_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_410_start(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x0230F4)?
 
-    let object = m.cpu.a[0].long()
     let frame = object_slot.FRAME.read(mut m, object)
     level_object.SUBSTATE.write(mut m, object, frame)
     object_slot.SCRIPT.write(mut m, object, ROUTINE_410_SPRITE_SCRIPT)
@@ -21,9 +20,6 @@ pub fn routine_410_start(mut m: Machine) -> Exit needs { Game } fails { Dropped 
     let moved_tile_base = tile_base.wrapping_add(TILE_STEP_0230F4)
     object_slot.TILE_BASE.write(mut m, object, moved_tile_base)
     state_timer_object.STATE_FRAMES.write(mut m, object, 0)
-    // X comes from the addi; the bset and the moves leave X alone.
-    m.flags_add(tile_base, TILE_STEP_0230F4)
-    m.flags_move(0u16)
     m.charge(70 + 140 + 168 + 140 + 140 + 112)
 
     m.sync(0x023302)?
@@ -35,7 +31,5 @@ pub fn routine_410_start(mut m: Machine) -> Exit needs { Game } fails { Dropped 
     state_timer_object.SCORE_INDEX.write(mut m, object, SCORE_RECORD_0230F4)
     object_slot.VELOCITY_X.write(mut m, object, 0)
     object_slot.VELOCITY_Y.write(mut m, object, 0)
-    m.flags_move(0u32)
     m.charge(112 + 112 + 112 + 112 + 112 + 168 + 112)
-    m.rts()
 }

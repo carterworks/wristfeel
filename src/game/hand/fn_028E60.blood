@@ -8,15 +8,12 @@ priv const START_SCORE_INDEX: u16 = 0x1E
 priv const START_RESUME_STATE: u8 = 0x18
 priv const START_WALK_SPEED: u16 = 0x40
 
-pub fn routine_470_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_470_start(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x028E60)?
 
-    let object = m.cpu.a[0].long()
     object_slot.SCRIPT.write(mut m, object, ROUTINE_470_SPRITE_SCRIPT)
     let tile_base = object_slot.TILE_BASE.read(mut m, object)
     object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(TILE_BASE_STEP_028E60))
-    // X keeps the carry of the addi.w: the moves after it leave X alone.
-    m.cpu.x.set(tile_base.to_u32() + TILE_BASE_STEP_028E60.to_u32() > 0xFFFF)
     object_slot.LAYER.write(mut m, object, START_LAYER_028E60)
     m.charge(70 + 168 + 140 + 112 + 84)
     if object_slot.FRAME.read(mut m, object) == 0 {
@@ -28,12 +25,10 @@ pub fn routine_470_start(mut m: Machine) -> Exit needs { Game } fails { Dropped 
     object_slot.FRAME.write(mut m, object, 0)
     level_object.STATE.write(mut m, object, WALK_STATE)
     level_object.X_FRACTION.write(mut m, object, 0)
-    m.flags_move(0u16)
     m.charge(112 + 112 + 112)
 
     m.sync(0x028F26)?
 
-    let object = m.cpu.a[0].long()
     level_object.Y_FRACTION.write(mut m, object, 0)
     write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
     state_timer_object.SCORE_INDEX.write(mut m, object, START_SCORE_INDEX)
@@ -43,7 +38,5 @@ pub fn routine_470_start(mut m: Machine) -> Exit needs { Game } fails { Dropped 
     write_word(mut m, object_slot.FRAME_TIMER.of(object), 0)
     let y = level_object.Y.read(mut m, object)
     routine_470_object.UNREAD_1.write(mut m, object, y)
-    m.flags_move(y)
     m.charge(112 + 168 + 112 + 112 + 112 + 112 + 112 + 140 + 112)
-    m.rts()
 }

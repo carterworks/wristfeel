@@ -1,14 +1,12 @@
 namespace game
 
-pub fn nametable_cell_pair_store_last(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn nametable_cell_pair_store_last(mut m: Machine, cell_pair: u32, destination: u32)
+    -> u32 needs { Game } fails { Dropped } {
     m.sync(0x00765A)?
 
-    let cell_pair = m.cpu.d[4].long()
-    let destination = m.cpu.a[2].long()
     write_long(mut m, destination, cell_pair)
-    m.cpu.a[2].set_long(destination.wrapping_add(4))
-    m.flags_move(cell_pair)
+    let last_cell_pair = destination.wrapping_add(4)
 
     m.charge(84 + 112)
-    m.rts()
+    last_cell_pair
 }

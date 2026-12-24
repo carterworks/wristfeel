@@ -6,60 +6,45 @@ priv const REACH_X: u16 = 0x60
 priv const REACH_ABOVE: u16 = 0x80
 priv const NEXT_STATE_STEP_028360: u8 = 4
 
-pub fn routine_478_wait_for_player_above(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_478_wait_for_player_above(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x028360)?
-    let object = m.cpu.a[0].long()
     let player = short_address(PLAYER_OBJECT)
-    m.cpu.a[1].set_long(player)
     let flags = level_object.FLAGS.read(mut m, object) & UNMIRRORED_MASK_028360
     level_object.FLAGS.write(mut m, object, flags)
     let self_x = level_object.X.read(mut m, object)
     let player_x = player_object_layout.X.read(mut m, player)
     let distance_x = self_x.wrapping_sub(player_x)
-    m.flags_sub(self_x, player_x)
     m.charge(70 + 140 + 56 + 84 + 84)
     if self_x.to_i16() < player_x.to_i16() {
         let mirrored = negated(distance_x)
-        m.flags_sub(0u16, distance_x)
         distance_x = mirrored
         let unmirrored = level_object.FLAGS.read(mut m, object)
-        m.cpu.z.set(unmirrored & MIRROR_BIT_028360 == 0)
         level_object.FLAGS.write(mut m, object, unmirrored | MIRROR_BIT_028360)
         m.charge(56 + 28 + 140)
     } else {
         m.charge(70)
     }
-    m.cpu.d[0].set_word(distance_x)
     m.sync(0x0288C4)?
 
-    let object = m.cpu.a[0].long()
-    let player = m.cpu.a[1].long()
-    let distance_x = m.cpu.d[0].word()
-    m.flags_cmp(distance_x, REACH_X)
     if distance_x.to_i16() > REACH_X.to_i16() {
         m.charge(56 + 70 + 112)
-        return m.rts()
+        return
     }
     let self_y = level_object.Y.read(mut m, object)
     let player_y = player_object_layout.Y.read(mut m, player)
     let height_above = self_y.wrapping_sub(player_y)
-    m.cpu.d[0].set_word(height_above)
-    m.flags_sub(self_y, player_y)
     m.charge(56 + 56 + 84 + 84)
     if self_y.to_i16() < player_y.to_i16() {
         m.charge(70 + 112)
-        return m.rts()
+        return
     }
-    m.flags_cmp(height_above, REACH_ABOVE)
     if height_above.to_i16() > REACH_ABOVE.to_i16() {
         m.charge(56 + 56 + 70 + 112)
-        return m.rts()
+        return
     }
     object_slot.FRAME.write(mut m, object, 0)
     let state = level_object.STATE.read(mut m, object)
     let next_state = state.wrapping_add(NEXT_STATE_STEP_028360)
     level_object.STATE.write(mut m, object, next_state)
-    m.flags_add(state, NEXT_STATE_STEP_028360)
     m.charge(56 + 56 + 56 + 112 + 112 + 112)
-    m.rts()
 }

@@ -8,7 +8,7 @@ priv fn pair_longword(mut m: Machine, pair: u32, offset: u8) -> u32 needs { Game
     read_long(mut m, pair + offset.to_u32())
 }
 
-pub fn hint_table_install(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn hint_table_install(mut m: Machine) -> (u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x008F32)?
 
     let scene = SCENE_ID.read(mut m).to_u32()
@@ -21,12 +21,6 @@ pub fn hint_table_install(mut m: Machine) -> Exit needs { Game } fails { Dropped
     hint_trampoline_layout.TARGET.write(mut m, HINT_TRAMPOLINE, hint_handler)
     VINT_FRAME_CALLBACK.write(mut m, frame_callback)
 
-    m.cpu.d[0].set_long(pair_offset)
-    m.cpu.a[2].set_long(pair)
-    m.flags_move(frame_callback)
-    // the lsl.l #3 left X at bit 29 of the row byte, which is always 0
-    m.cpu.x.set(false)
-
     m.charge(28 + 84 + 98 + 56 + 42 + 84 + 196 + 196 + 112)
-    m.rts()
+    (pair_offset, pair)
 }

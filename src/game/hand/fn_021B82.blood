@@ -5,10 +5,9 @@ priv const HIDDEN_FLAG_021B82: u8 = 0x02
 priv const TRIGGER_PLAYER_X: u16 = 0xE0
 priv const NEXT_STATE_021B82: u8 = 2
 
-pub fn object_hide_once_then_wait_for_player_x_e0(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_hide_once_then_wait_for_player_x_e0(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x021B82)?
 
-    let object = m.cpu.a[0].long()
     let state = read_byte(mut m, object_slot.STATE.of(object))
     write_byte(mut m, object_slot.STATE.of(object), state | STARTED_BIT_021B82)
     m.charge(70 + 140 + 56 + 84 + 56)
@@ -20,17 +19,12 @@ pub fn object_hide_once_then_wait_for_player_x_e0(mut m: Machine) -> Exit needs 
         m.charge(56 + 140)
     }
 
-    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
     let player_x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
-    m.cpu.d[0].set_word(player_x)
     if player_x.to_i16() < TRIGGER_PLAYER_X.to_i16() {
-        m.flags_cmp(player_x, TRIGGER_PLAYER_X)
         m.charge(70 + 112)
-        return m.rts()
+        return
     }
 
     write_byte(mut m, object_slot.STATE.of(object), NEXT_STATE_021B82)
-    m.flags_move(NEXT_STATE_021B82)
     m.charge(56 + 112 + 112)
-    m.rts()
 }

@@ -2,19 +2,15 @@ namespace game
 
 priv const ENTERED_STATE_045212: u8 = 8
 
-pub fn level_object_enter_state_8_on_player_mode(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn level_object_enter_state_8_on_player_mode(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x045212)?
 
     // One word read covers player_control_mode and player_action_phase.
     let player_mode = read_word(mut m, PLAYER_CONTROL_MODE.address)
-    m.cpu.d[0].set_word(player_mode)
     if player_mode == 0 {
-        m.flags_move(player_mode)
         m.charge(70 + 84 + 70 + 112)
     } else {
-        level_object.STATE.write(mut m, m.cpu.a[0].long(), ENTERED_STATE_045212)
-        m.flags_move(ENTERED_STATE_045212)
+        level_object.STATE.write(mut m, object, ENTERED_STATE_045212)
         m.charge(70 + 84 + 56 + 112 + 112)
     }
-    m.rts()
 }

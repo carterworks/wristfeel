@@ -1,17 +1,14 @@
 namespace game
 
-pub fn scene_3_clear_moving_y_if_none_spawned(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn scene_3_clear_moving_y_if_none_spawned(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x045F42)?
 
     let spawned = SCENE_3_SPAWNED_FLAGS.read(mut m)
     if spawned != 0 {
-        m.flags_move(spawned)
         m.charge(70 + 112 + 70 + 112)
     } else {
         // Only the integer word: the fraction of the 16.16 value is kept.
         write_word(mut m, SCENE_3_MOVING_Y_FIXED.address, 0)
-        m.flags_move(0u16)
         m.charge(70 + 112 + 56 + 112 + 112)
     }
-    m.rts()
 }

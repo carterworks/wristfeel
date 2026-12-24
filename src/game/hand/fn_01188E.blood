@@ -4,13 +4,12 @@ priv const RISE_STEP_FIXED: u32 = 0x20000
 priv const RISE_LIMIT: u16 = 0x2A0
 priv const FINISHED_STATE_01188E: u16 = 0x24
 
-pub fn scene_3_rise_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn scene_3_rise_step(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x01188E)?
 
     let rise = SCENE_3_MOVING_Y_FIXED.read(mut m)
     let next_rise = rise.wrapping_add(RISE_STEP_FIXED)
     SCENE_3_MOVING_Y_FIXED.write(mut m, next_rise)
-    m.flags_add(rise, RISE_STEP_FIXED)
 
     let height = (next_rise >> 16).to_u16()
     m.charge(70 + 224 + 84 + 56)
@@ -21,9 +20,6 @@ pub fn scene_3_rise_step(mut m: Machine) -> Exit needs { Game } fails { Dropped 
         SCENE_3_STATE.write(mut m, FINISHED_STATE_01188E)
         m.charge(56 + 56 + 112)
     }
-    m.cpu.d[0].set_word(height)
     write_word(mut m, GAMEPLAY_SHARED_VALUE.address, height)
-    m.flags_move(height)
     m.charge(84 + 112)
-    m.rts()
 }

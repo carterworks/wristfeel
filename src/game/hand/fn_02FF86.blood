@@ -5,17 +5,15 @@ priv const OFFSET_Y_02FF86: u16 = 0x100
 priv const LAUNCH_VELOCITY_Y_NTSC: u16 = 0xF400
 priv const LAUNCH_VELOCITY_Y_PAL: u16 = 0xF19A
 
-pub fn object_launch_up_from_saved_camera(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_launch_up_from_saved_camera(mut m: Machine, object: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x02FF86)?
 
     let x = SAVED_CAMERA_X.read(mut m).wrapping_add(OFFSET_X_02FF86)
-    level_object.X.write(mut m, m.cpu.a[0].long(), x)
+    level_object.X.write(mut m, object, x)
 
     let saved_y = SAVED_CAMERA_Y.read(mut m)
     let y = saved_y.wrapping_add(OFFSET_Y_02FF86)
-    m.cpu.x.set(y < saved_y)
-    m.cpu.d[0].set_word(y)
-    level_object.Y.write(mut m, m.cpu.a[0].long(), y)
+    level_object.Y.write(mut m, object, y)
 
     let velocity_y = LAUNCH_VELOCITY_Y_NTSC
     m.charge(84 + 56 + 84 + 84 + 56 + 84 + 84 + 84)
@@ -25,11 +23,9 @@ pub fn object_launch_up_from_saved_camera(mut m: Machine) -> Exit needs { Game }
     } else {
         m.charge(70)
     }
-    m.cpu.d[7].set_long(velocity_y.to_u32())
-    object_slot.VELOCITY_X.write(mut m, m.cpu.a[0].long(), 0)
-    object_slot.VELOCITY_Y.write(mut m, m.cpu.a[0].long(), velocity_y)
-    m.flags_move(velocity_y.to_u32())
+    object_slot.VELOCITY_X.write(mut m, object, 0)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y)
 
     m.charge(112 + 112)
-    m.rts()
+    velocity_y.to_u32()
 }

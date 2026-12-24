@@ -3,26 +3,20 @@ namespace game
 priv const QUARTER_TURN_01B19C: u8 = 0x40
 priv const SIDE_BIT: u8 = 0x01
 
-pub fn rotating_object_set_side_angle(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn rotating_object_set_side_angle(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x01B19C)?
 
-    let object = m.cpu.a[0].long()
     let angle = rotating_object.ANGLE.read(mut m, object)
     let side_flags = rotating_object.SIDE_FLAGS.read(mut m, object)
     let side_angle: u8 = 0
     if TURN_DIRECTION.read(mut m).to_i8() < 0 {
         rotating_object.SIDE_FLAGS.write(mut m, object, side_flags & ~SIDE_BIT)
         side_angle = angle.wrapping_add(QUARTER_TURN_01B19C)
-        m.flags_add(angle, QUARTER_TURN_01B19C)
         m.charge(84 + 84 + 56 + 140 + 56 + 84 + 112)
     } else {
         rotating_object.SIDE_FLAGS.write(mut m, object, side_flags | SIDE_BIT)
         side_angle = angle.wrapping_sub(QUARTER_TURN_01B19C)
-        m.flags_sub(angle, QUARTER_TURN_01B19C)
         m.charge(84 + 84 + 70 + 140 + 56 + 84 + 112)
     }
-    m.cpu.d[0].set_byte(side_angle)
     rotating_object.SIDE_ANGLE.write(mut m, object, side_angle)
-    m.flags_move(side_angle)
-    m.rts()
 }

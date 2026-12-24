@@ -1,11 +1,9 @@
 namespace game
 
-pub fn player_action_state_set_high_ff(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn player_action_state_set_high_ff(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x050EE6)?
 
     player_action_state_layout.HIGH.write(mut m, PLAYER_ACTION_STATE.address, 0xFF)
-    m.flags_move(0xFFu8)
 
     m.charge(112 + 112)
-    m.rts()
 }

@@ -4,15 +4,13 @@ priv const COUNTER_0_START: u16 = 9
 priv const COUNTER_1_START: u16 = 7
 priv const TIMER_HIGH_BYTE: u8 = 0x28
 
-pub fn gameplay_b_shared_counters_mode_1_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn gameplay_b_shared_counters_mode_1_init(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x010D00)?
 
     GAMEPLAY_SHARED_COUNTER_0.write(mut m, COUNTER_0_START)
     GAMEPLAY_SHARED_COUNTER_1.write(mut m, COUNTER_1_START)
     write_byte(mut m, LEVEL_EFFECT_TIMER.address, TIMER_HIGH_BYTE)
     level_effect_timer_layout.LOW_BYTE.write(mut m, LEVEL_EFFECT_TIMER.address, 0)
-    m.flags_move(0u8)
 
     m.charge(70 + 4 * 112 + 112)
-    m.rts()
 }

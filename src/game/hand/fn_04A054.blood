@@ -2,24 +2,19 @@ namespace game
 
 priv const FIRST_FLAGGED_SUBSTATE: u8 = 2
 
-pub fn routine_11c_clear_substate_flag(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_11c_clear_substate_flag(mut m: Machine, object: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x04A054)?
 
-    let substate = level_object.SUBSTATE.read(mut m, m.cpu.a[0].long())
-    m.cpu.d[0].set_long(substate.to_u32())
+    let substate = level_object.SUBSTATE.read(mut m, object)
     if substate.to_i8() < FIRST_FLAGGED_SUBSTATE.to_i8() {
-        m.flags_cmp(substate, FIRST_FLAGGED_SUBSTATE)
         m.charge(28 + 84 + 56 + 56 + 112)
-        return m.rts()
+        return substate.to_u32()
     }
 
     let flag_index = substate.wrapping_sub(FIRST_FLAGGED_SUBSTATE).to_u32()
-    m.flags_sub(substate, FIRST_FLAGGED_SUBSTATE)
-    m.cpu.d[0].set_long(flag_index)
-    m.cpu.a[1].set_long(short_address(ROUTINE_11C_SUBSTATE_2_3_FLAGS.address).wrapping_add(flag_index))
-    write_byte(mut m, m.cpu.a[1].long(), 0)
-    m.flags_move(0u8)
+    let flag = short_address(ROUTINE_11C_SUBSTATE_2_3_FLAGS.address).wrapping_add(flag_index)
+    write_byte(mut m, flag, 0)
 
     m.charge(28 + 84 + 56 + 70 + 28 + 56 + 56 + 84 + 112)
-    m.rts()
+    flag_index
 }

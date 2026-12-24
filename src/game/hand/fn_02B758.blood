@@ -1,16 +1,12 @@
 namespace game
 
-pub fn object_save_position(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_save_position(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x02B758)?
 
-    let object = m.cpu.a[0].long()
     let x = read_word(mut m, object_slot.POSITION_X.of(object))
     object_slot.VELOCITY_X.write(mut m, object, x)
     let y = read_word(mut m, object_slot.POSITION_Y.of(object))
     object_slot.VELOCITY_Y.write(mut m, object, y)
 
-    m.cpu.d[0].set_word(y)
-    m.flags_move(y)
     m.charge(4 * 84 + 112)
-    m.rts()
 }

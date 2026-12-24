@@ -2,12 +2,10 @@ namespace game
 
 priv const GAMEPLAY_B_PHASE_FIVE: u8 = 5
 
-pub fn gameplay_b_set_phase_5(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn gameplay_b_set_phase_5(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x012278)?
 
     GAMEPLAY_B_PHASE.write(mut m, GAMEPLAY_B_PHASE_FIVE)
-    m.flags_move(GAMEPLAY_B_PHASE_FIVE)
 
     m.charge(112 + 112)
-    m.rts()
 }

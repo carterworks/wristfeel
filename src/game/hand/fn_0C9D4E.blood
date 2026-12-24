@@ -2,14 +2,11 @@ namespace game
 
 priv const VIBRATO_ENABLED: u8 = 0x80
 
-pub fn sound_channel_clear_flags_bit7(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn sound_channel_clear_flags_bit7(mut m: Machine, channel: u32) needs { Game } fails { Dropped } {
     m.sync(0x0C9D4E)?
 
-    let channel = m.cpu.a[5].long()
     let control = sound_channel.MODULATION_CONTROL.read(mut m, channel)
-    m.cpu.z.set(control & VIBRATO_ENABLED == 0)
     sound_channel.MODULATION_CONTROL.write(mut m, channel, control ^ control & VIBRATO_ENABLED)
 
     m.charge(70 + 140 + 112)
-    m.rts()
 }

@@ -3,27 +3,20 @@ namespace game
 priv const EVERY_8_FRAMES_MASK_03A57C: u16 = 0x0007
 priv const COLOUR_STEP: u16 = 0x0020
 
-pub fn palette_saved_last_colour_step_every_8_frames(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn palette_saved_last_colour_step_every_8_frames(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x03A57C)?
 
     let phase = FRAME_COUNTER.read(mut m) & EVERY_8_FRAMES_MASK_03A57C
     if phase != 0 {
-        m.cpu.d[0].set_word(phase)
-        m.flags_move(phase)
         m.charge(84 + 56 + 70 + 112)
-        return m.rts()
+        return
     }
 
-    // movea.w: the address is a word, sign-extended into a1.
+    // movea.w: the address is a word, sign-extended.
     let colour_byte = short_address(palette_saved_copy_layout.LAST_COLOUR_LOW_BYTE.of(PALETTE_SAVED_COPY) & 0xFFFF)
-    m.cpu.a[1].set_long(colour_byte)
     let colour = read_byte(mut m, colour_byte).to_u16()
     let stepped = colour + COLOUR_STEP
     write_byte(mut m, colour_byte, stepped.to_u8())
-    m.cpu.d[0].set_word(stepped)
-    m.flags_add(colour, COLOUR_STEP)
-    m.flags_move(stepped.to_u8())
 
     m.charge(84 + 56 + 56 + 56 + 56 + 56 + 56 + 112)
-    m.rts()
 }

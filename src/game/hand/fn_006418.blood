@@ -1,7 +1,6 @@
 namespace game
 
-pub fn z80_reset_delay(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn z80_reset_delay(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x006418)?
     m.charge(112)
-    m.rts()
 }

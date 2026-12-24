@@ -3,15 +3,11 @@ namespace game
 priv const MIRROR_BIT_03A4FE: u8 = 0x80
 priv const BIT_6_03A4FE: u8 = 0x40
 
-pub fn object_flags_clear_bit7_set_bit6(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_flags_clear_bit7_set_bit6(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x03A4FE)?
 
-    let object = m.cpu.a[0].long()
     let flags = object_slot.FLAGS.read(mut m, object)
     object_slot.FLAGS.write(mut m, object, flags & ~MIRROR_BIT_03A4FE | BIT_6_03A4FE)
-    // Z is the test of bit 6 made by the second bit instruction, before it changes the bit.
-    m.cpu.z.set(flags & BIT_6_03A4FE == 0)
 
     m.charge(70 + 140 + 140 + 112)
-    m.rts()
 }

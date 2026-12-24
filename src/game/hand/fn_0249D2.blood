@@ -1,17 +1,11 @@
 namespace game
 
-pub fn object_animation_from_frame(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_animation_from_frame(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x0249D2)?
 
-    let object = m.cpu.a[0].long()
     let row_offset = (object_slot.FRAME.read(mut m, object).to_u16() * 2).to_u32()
-    m.cpu.d[0].set_long(row_offset)
     let animation = read_word(mut m, FRAME_ANIMATION_OFFSET_TABLE + row_offset)
     object_slot.ANIMATION.write(mut m, object, animation)
-    // X comes from the add.w that doubled the frame byte, which never carries.
-    m.cpu.x.set(false)
-    m.flags_move(animation)
 
     m.charge(28 + 84 + 28 + 154 + 112)
-    m.rts()
 }

@@ -4,25 +4,19 @@ priv const NEXT_STATE_STEP_0385B2: u8 = 4
 priv const MIRROR_BIT_0385B2: u8 = 0x80
 priv const VERTICAL_VARIANT: u8 = 5
 
-pub fn routine_4d4_init_pose(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_4d4_init_pose(mut m: Machine, object: u32) -> (u32, u16) needs { Game } fails { Dropped } {
     m.sync(0x0385B2)?
-    let object = m.cpu.a[0].long()
     let state = level_object.STATE.read(mut m, object)
     level_object.STATE.write(mut m, object, state.wrapping_add(NEXT_STATE_STEP_0385B2))
     let variant = routine_4d4_object.VARIANT.read(mut m, object).to_u16()
     let row_offset = (variant + variant).to_u32()
-    m.flags_add(variant, variant)
-    m.cpu.d[0].set_long(row_offset)
     let row = ROUTINE_4D4_POSE_TABLE + row_offset
     let frame = routine_4d4_pose_row.FRAME.read(mut m, row)
     object_slot.FRAME.write(mut m, object, frame)
-    m.cpu.a[1].set_long(routine_4d4_pose_row.MIRRORED.of(row))
     let mirrored = routine_4d4_pose_row.MIRRORED.read(mut m, row)
-    m.flags_move(mirrored)
     m.charge(70 + 112 + 28 + 84 + 28 + 84 + 56 + 112 + 56)
     if mirrored != 0 {
         let flags = level_object.FLAGS.read(mut m, object)
-        m.cpu.z.set(flags & MIRROR_BIT_0385B2 == 0)
         level_object.FLAGS.write(mut m, object, flags | MIRROR_BIT_0385B2)
         m.charge(56 + 140)
     } else {
@@ -30,24 +24,19 @@ pub fn routine_4d4_init_pose(mut m: Machine) -> Exit needs { Game } fails { Drop
     }
     m.sync(0x038634)?
 
-    let object = m.cpu.a[0].long()
-    let offset_entry = ROUTINE_4D4_OFFSET_TABLE.wrapping_add(sign_extended(m.cpu.d[0].word()))
+    let offset_entry = ROUTINE_4D4_OFFSET_TABLE.wrapping_add(sign_extended(row_offset.to_u16()))
     let offset = read_word(mut m, offset_entry)
-    m.cpu.d[1].set_word(offset)
     let variant = routine_4d4_object.VARIANT.read(mut m, object)
-    m.flags_cmp(variant, VERTICAL_VARIANT)
     if variant == VERTICAL_VARIANT {
         let y = level_object.Y.read(mut m, object)
         let moved_y = y.wrapping_add(offset)
         level_object.Y.write(mut m, object, moved_y)
-        m.flags_add(y, offset)
         m.charge(98 + 112 + 70 + 112 + 112)
-        return m.rts()
+        return (row_offset, offset)
     }
     let x = level_object.X.read(mut m, object)
     let moved_x = x.wrapping_add(offset)
     level_object.X.write(mut m, object, moved_x)
-    m.flags_add(x, offset)
     m.charge(98 + 112 + 56 + 112 + 112)
-    m.rts()
+    (row_offset, offset)
 }

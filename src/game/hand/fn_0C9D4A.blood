@@ -2,13 +2,11 @@ namespace game
 
 priv const FLAG_HIGH_BIT: u8 = 0x80
 
-pub fn sound_channel_set_flags_bit7(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn sound_channel_set_flags_bit7(mut m: Machine, channel: u32) needs { Game } fails { Dropped } {
     m.sync(0x0C9D4A)?
 
-    let flags = sound_channel.MODULATION_CONTROL.read(mut m, m.cpu.a[5].long())
-    m.cpu.z.set(flags & FLAG_HIGH_BIT == 0)
-    sound_channel.MODULATION_CONTROL.write(mut m, m.cpu.a[5].long(), flags | FLAG_HIGH_BIT)
+    let flags = sound_channel.MODULATION_CONTROL.read(mut m, channel)
+    sound_channel.MODULATION_CONTROL.write(mut m, channel, flags | FLAG_HIGH_BIT)
 
     m.charge(70 + 140 + 112)
-    m.rts()
 }

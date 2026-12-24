@@ -6,22 +6,19 @@ priv fn scaled_velocity_03b3e8(velocity: u16) -> u32 {
     sign_extended(velocity) << FRACTION_BITS_03B3E8
 }
 
-pub fn routine_590_fixed_position_apply_velocity(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_590_fixed_position_apply_velocity(mut m: Machine, object: u32)
+    -> (u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x03B3E8)?
 
-    let object = m.cpu.a[0].long()
     let step_x = scaled_velocity_03b3e8(object_slot.VELOCITY_X.read(mut m, object))
-    m.cpu.d[1].set_long(step_x)
     let linked_part_x_fixed = LINKED_PART_X_FIXED.read(mut m).wrapping_add(step_x)
     LINKED_PART_X_FIXED.write(mut m, linked_part_x_fixed)
 
     let step_y = scaled_velocity_03b3e8(object_slot.VELOCITY_Y.read(mut m, object))
-    m.cpu.d[2].set_long(step_y)
     let y = LINKED_PART_Y_FIXED.read(mut m)
     let moved_y = y.wrapping_add(step_y)
     LINKED_PART_Y_FIXED.write(mut m, moved_y)
-    m.flags_add(y, step_y)
 
     m.charge(2 * (84 + 28 + 56 + 112 + 168) + 112)
-    m.rts()
+    (step_x, step_y)
 }

@@ -5,30 +5,21 @@ priv const START_FRAME_048BDE: u8 = 5
 priv const OFFSET_X_048BDE: u16 = 0x24
 priv const OFFSET_Y_048BDE: u16 = 4
 
-pub fn linked_object_become_routine_4f4(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn linked_object_become_routine_4f4(mut m: Machine, parent: u32) -> u16 needs { Game } fails { Dropped } {
     m.sync(0x048BDE)?
 
-    let parent = m.cpu.a[0].long()
     let object = sign_extended(object_slot.NEXT.read(mut m, parent))
-    m.cpu.a[1].set_long(object)
     object_slot.ROUTINE.write(mut m, object, PATROL_ROUTINE_048BDE)
     object_slot.FRAME.write(mut m, object, START_FRAME_048BDE)
     let parent_y = level_object.Y.read(mut m, parent)
     let x = level_object.X.read(mut m, parent).wrapping_add(OFFSET_X_048BDE)
     let y = parent_y.wrapping_add(OFFSET_Y_048BDE)
-    m.cpu.d[0].set_word(x)
-    m.cpu.d[1].set_word(y)
     level_object.X.write(mut m, object, x)
     level_object.Y.write(mut m, object, y)
-    m.flags_move(y)
-    // X keeps the carry of the addq.w: the moves after it leave X alone.
-    m.cpu.x.set(parent_y.to_u32() + OFFSET_Y_048BDE.to_u32() > 0xFFFF)
     m.charge(84 + 84 + 112 + 84 + 84 + 56 + 28 + 84 + 84)
 
     m.sync(0x048C02)?
 
-    let parent = m.cpu.a[0].long()
-    let object = m.cpu.a[1].long()
     let new_x = level_object.X.read(mut m, parent)
     patrol_object.X_MAX.write(mut m, object, new_x)
     let new_x_2 = level_object.X.read(mut m, parent)
@@ -37,7 +28,6 @@ pub fn linked_object_become_routine_4f4(mut m: Machine) -> Exit needs { Game } f
     patrol_object.Y_MIN.write(mut m, object, new_y)
     let box_y = level_object.Y.read(mut m, parent)
     patrol_object.Y_MAX.write(mut m, object, box_y)
-    m.flags_move(box_y)
     m.charge(140 + 140 + 140 + 140 + 112)
-    m.rts()
+    y
 }

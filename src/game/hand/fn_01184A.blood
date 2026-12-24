@@ -2,7 +2,7 @@ namespace game
 
 priv const X_CHOICE_OFFSET_MASK: u16 = 6
 
-pub fn scene_3_object_random_x(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn scene_3_object_random_x(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x01184A)?
 
     let object = sign_extended(SCENE_3_REPOSITIONED_OBJECT.read(mut m))
@@ -11,9 +11,5 @@ pub fn scene_3_object_random_x(mut m: Machine) -> Exit needs { Game } fails { Dr
     let x = read_word(mut m, SCENE_3_OBJECT_X_TABLE + choice_offset.to_u32())
     write_word(mut m, object_slot.POSITION_X.of(object), x)
 
-    m.cpu.a[1].set_long(object)
-    m.cpu.d[0].set_word(choice_offset)
-    m.flags_move(x)
     m.charge(84 + 84 + 56 + 154 + 112)
-    m.rts()
 }

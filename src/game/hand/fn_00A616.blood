@@ -2,20 +2,16 @@ namespace game
 
 priv fn clamp_moved(mut m: Machine, moved: u32, delta: u32, lower: u32, upper: u32) -> u32 needs { Game } {
     let min = read_long(mut m, lower)
-    m.flags_cmp(moved, min)
     if moved.to_i32() < min.to_i32() {
         write_long(mut m, delta, 0)
         let bound = read_long(mut m, lower)
-        m.flags_move(bound)
         m.charge(70 + 168 + 112 + 70)
         return bound
     }
     let max = read_long(mut m, upper)
-    m.flags_cmp(moved, max)
     if moved.to_i32() > max.to_i32() {
         write_long(mut m, delta, 0)
         let bound = read_long(mut m, upper)
-        m.flags_move(bound)
         m.charge(56 + 126 + 70 + 168 + 112)
         return bound
     }
@@ -23,50 +19,34 @@ priv fn clamp_moved(mut m: Machine, moved: u32, delta: u32, lower: u32, upper: u
     moved
 }
 
-pub fn camera_advance_keep_previous(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn camera_advance_keep_previous(mut m: Machine, camera: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x00A616)?
 
-    let camera = m.cpu.a[1].long()
     let new_x = camera_block.X.read(mut m, camera)
     camera_block.PREVIOUS_X.write(mut m, camera, new_x)
     let x = camera_block.X.read(mut m, camera)
     let dx = camera_block.DX.read(mut m, camera)
     let moved_x = x.wrapping_add(dx)
-    m.flags_add(x, dx)
     m.charge(196 + 112 + 126 + 126)
-    let value = clamp_moved(
-        mut m,
-        moved_x,
-        camera_block.DX.of(camera),
-        camera_block.MIN_X.of(camera),
-        camera_block.MAX_X.of(camera)
+    let clamped_x = clamp_moved(
+        mut m, moved_x, camera_block.DX.of(camera), camera_block.MIN_X.of(camera), camera_block.MAX_X.of(camera)
     )
-    m.cpu.d[0].set_long(value)
 
     m.sync(0x00A64C)?
-    camera_block.X.write(mut m, camera, m.cpu.d[0].long())
+    camera_block.X.write(mut m, camera, clamped_x)
     let y = camera_block.Y.read(mut m, camera)
     camera_block.PREVIOUS_Y.write(mut m, camera, y)
     let new_y = camera_block.Y.read(mut m, camera)
-    m.cpu.d[0].set_long(new_y)
-    m.flags_move(m.cpu.d[0].long())
     m.charge(112 + 196 + 112)
 
     m.sync(0x00A65A)?
     let dy = camera_block.DY.read(mut m, camera)
-    let moved_y = m.cpu.d[0].long().wrapping_add(dy)
-    m.flags_add(m.cpu.d[0].long(), dy)
+    let moved_y = new_y.wrapping_add(dy)
     m.charge(126 + 126)
     let new_value = clamp_moved(
-        mut m,
-        moved_y,
-        camera_block.DY.of(camera),
-        camera_block.MIN_Y.of(camera),
-        camera_block.MAX_Y.of(camera)
+        mut m, moved_y, camera_block.DY.of(camera), camera_block.MIN_Y.of(camera), camera_block.MAX_Y.of(camera)
     )
-    m.cpu.d[0].set_long(new_value)
-    camera_block.Y.write(mut m, camera, m.cpu.d[0].long())
-    m.flags_move(m.cpu.d[0].long())
+    camera_block.Y.write(mut m, camera, new_value)
     m.charge(112 + 112)
-    m.rts()
+    new_value
 }

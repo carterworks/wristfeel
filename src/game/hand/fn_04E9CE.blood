@@ -1,9 +1,8 @@
 namespace game
 
-pub fn routine_304_wide_circle_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_304_wide_circle_step(mut m: Machine, object: u32) -> (u16, u16) needs { Game } fails { Dropped } {
     m.sync(0x04E9CE)?
 
-    let object = m.cpu.a[0].long()
     let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
     object_slot.TIMER_LIMIT.write(mut m, object, timer_limit.wrapping_add(4) & 0xFF)
     let frame_step_controller_object = FRAME_STEP_CONTROLLER_OBJECT.read(mut m)
@@ -13,22 +12,14 @@ pub fn routine_304_wide_circle_step(mut m: Machine) -> Exit needs { Game } fails
     let y = level_object.Y.read(mut m, at_a1)
     level_object.Y.write(mut m, object, y)
     let timer_limit_2 = object_slot.TIMER_LIMIT.read(mut m, object)
-    m.cpu.d[0].set_word(timer_limit_2)
-    m.cpu.a[1].set_long(at_a1)
-    m.flags_add(timer_limit, 4)
-    m.flags_move(timer_limit_2)
     m.charge(84 + 28 + 56 + 84 + 56 + 56 + 140 + 140 + 84 + 140)
-    m.call(code.SINE_COSINE_PAIR, 0x04E9F8)?
-    let object = m.cpu.a[0].long()
-    let shifted_left_in_d1 = (m.cpu.d[1].word().to_i16() >> 2).to_u16()
-    let shifted_left_in_d2 = (m.cpu.d[2].word().to_i16() >> 2).to_u16()
+    let (cosine, sine) = call.sine_cosine_pair(mut m, timer_limit_2.to_u8())?
+    let scaled_cosine = (cosine.to_i16() >> 2).to_u16()
+    let scaled_sine = (sine.to_i16() >> 2).to_u16()
     let x = level_object.X.read(mut m, object)
-    level_object.X.write(mut m, object, x.wrapping_add(shifted_left_in_d1))
+    level_object.X.write(mut m, object, x.wrapping_add(scaled_cosine))
     let y = level_object.Y.read(mut m, object)
-    level_object.Y.write(mut m, object, y.wrapping_add(shifted_left_in_d2))
-    m.cpu.d[1].set_word(shifted_left_in_d1)
-    m.cpu.d[2].set_word(shifted_left_in_d2)
-    m.flags_add(y, shifted_left_in_d2)
+    level_object.Y.write(mut m, object, y.wrapping_add(scaled_sine))
     m.charge(42 + 28 + 42 + 28 + 112 + 112 + 112)
-    m.rts()
+    (scaled_cosine, scaled_sine)
 }

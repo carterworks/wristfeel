@@ -1,21 +1,16 @@
 namespace game
 
-pub fn scene_hook_jump_slot_0a_leave_when_flagged(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn scene_hook_jump_slot_0a_leave_when_flagged(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x05AF42)?
 
     let flag = object_pair_position_layout.FLAG.read(mut m, OBJECT_PAIR_POSITION.address)
-    m.flags_move(flag)
     m.charge(84)
     if flag == 0 {
         m.charge(70 + 112)
-        return m.rts()
+        return
     }
-    m.cpu.d[0].set_byte(0xCB)
-    m.flags_move(0xCBu8)
     m.charge(56 + 56 + 140)
-    m.call(code.SOUND_COMMAND_PUSH, 0x05AF52)?
+    call.sound_command_push(mut m, 0xCB)?
     SCENE_PHASE.write(mut m, 2)
-    m.flags_move(2u16)
     m.charge(112 + 112)
-    m.rts()
 }

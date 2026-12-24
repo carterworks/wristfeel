@@ -3,25 +3,20 @@ namespace game
 priv const AWAITED_STATE: u8 = 0x0D
 priv const STATE_STEP_04D988: u8 = 4
 
-pub fn level_object_advance_on_current_state_0d(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn level_object_advance_on_current_state_0d(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x04D988)?
 
     let current = sign_extended(CURRENT_OBJECT.read(mut m))
     let current_state = level_object.STATE.read(mut m, current)
-    m.cpu.a[1].set_long(current)
-    m.cpu.d[0].set_byte(current_state)
 
     if current_state != AWAITED_STATE {
-        m.flags_cmp(current_state, AWAITED_STATE)
         m.charge(70 + 84 + 84 + 56 + 70 + 112)
-        return m.rts()
+        return
     }
 
-    let state = level_object.STATE.read(mut m, m.cpu.a[0].long())
+    let state = level_object.STATE.read(mut m, object)
     let advanced = state.wrapping_add(STATE_STEP_04D988)
-    level_object.STATE.write(mut m, m.cpu.a[0].long(), advanced)
-    m.flags_add(state, STATE_STEP_04D988)
+    level_object.STATE.write(mut m, object, advanced)
 
     m.charge(70 + 84 + 84 + 56 + 56 + 112 + 112)
-    m.rts()
 }

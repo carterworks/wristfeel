@@ -2,24 +2,19 @@ namespace game
 
 priv const HANDOVER_ROUTINE: u16 = 0x010C
 
-pub fn object_hand_linked_to_routine_10c(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_hand_linked_to_routine_10c(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x030106)?
 
-    let object = m.cpu.a[0].long()
     let link = linked_object_layout.LINKED_OBJECT.read(mut m, object)
 
     if link == 0 {
-        m.flags_move(link)
         m.charge(84 + 56 + 112)
-        return m.rts()
+        return
     }
 
     let linked = sign_extended(link)
     object_slot.ROUTINE.write(mut m, linked, HANDOVER_ROUTINE)
     linked_object_layout.LINKED_OBJECT.write(mut m, object, 0)
-    m.cpu.a[1].set_long(linked)
-    m.flags_move(0u16)
 
     m.charge(84 + 70 + 84 + 84 + 112 + 112)
-    m.rts()
 }

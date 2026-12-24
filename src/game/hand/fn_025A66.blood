@@ -3,22 +3,18 @@ namespace game
 priv const PHASE_MASK_025A66: u16 = 0x3F
 priv const PHASES_PER_ENTRY_SHIFT_025A66: u16 = 2
 
-pub fn routine_514_bob_y(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_514_bob_y(mut m: Machine, object: u32) -> (u32, u16) needs { Game } fails { Dropped } {
     m.sync(0x025A66)?
 
     let phase = ROUTINE_514_BOB_PHASE.read(mut m).wrapping_add(1) & PHASE_MASK_025A66
     ROUTINE_514_BOB_PHASE.write(mut m, phase)
     let entry = phase >> PHASES_PER_ENTRY_SHIFT_025A66
-    m.cpu.d[1].set_word(entry)
 
     let offset = read_byte(mut m, ROUTINE_514_BOB_Y_OFFSET_TABLE + entry.to_u32()).to_i8().to_u16()
     let base_y = ROUTINE_514_BASE_Y.read(mut m)
     let y = base_y.wrapping_add(offset)
-    m.cpu.d[0].set_long(y.to_u32())
-    m.flags_add(offset, base_y)
-    write_word(mut m, object_slot.POSITION_Y.of(m.cpu.a[0].long()), y)
-    m.flags_move(y)
+    write_word(mut m, object_slot.POSITION_Y.of(object), y)
 
     m.charge(112 + 140 + 84 + 70 + 28 + 98 + 28 + 84 + 84 + 112)
-    m.rts()
+    (y.to_u32(), entry)
 }

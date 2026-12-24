@@ -8,23 +8,18 @@ priv const NEXT_STATE_04A3C0: u8 = 4
 priv const FIRST_STEP_04A3C0: u16 = 1
 priv const FIRST_PHASE: u8 = 1
 
-pub fn routine_140_144_object_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_140_144_object_start(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x04A3C0)?
 
-    let object = m.cpu.a[0].long()
     write_byte(
-        mut m,
-        object_slot.STATUS.of(object),
-        read_byte(mut m, object_slot.STATUS.of(object)) | STATUS_BIT_6_04A3C0
+        mut m, object_slot.STATUS.of(object), read_byte(mut m, object_slot.STATUS.of(object)) | STATUS_BIT_6_04A3C0
     )
     object_slot.SCRIPT.write(mut m, object, ROUTINE_140_144_SPRITE_SCRIPT)
     let tile_base = object_slot.TILE_BASE.read(mut m, object)
     let shifted_tile_base = tile_base.wrapping_add(TILE_BASE_STEP_04A3C0)
     object_slot.TILE_BASE.write(mut m, object, shifted_tile_base)
-    m.flags_add(tile_base, TILE_BASE_STEP_04A3C0)
     object_slot.LAYER.write(mut m, object, LAYER_04A3C0)
     object_slot.FRAME.write(mut m, object, FIRST_FRAME_04A3C0)
-    m.flags_move(FIRST_FRAME_04A3C0)
     m.charge(140 + 168 + 140 + 112 + 112)
 
     m.sync(0x04A3E0)?
@@ -34,7 +29,5 @@ pub fn routine_140_144_object_start(mut m: Machine) -> Exit needs { Game } fails
     object_slot.STEP_OFFSET.write(mut m, object, FIRST_STEP_04A3C0)
     level_object.PHASE.write(mut m, object, FIRST_PHASE)
     object_slot.ANIMATION.write(mut m, object, 0)
-    m.flags_move(0u16)
     m.charge(112 + 168 + 112 + 112 + 112 + 112)
-    m.rts()
 }

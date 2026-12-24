@@ -3,23 +3,19 @@ namespace game
 priv const CLAIMED_SLOT: u8 = 2
 priv const FREE_SLOT: u8 = 0
 
-pub fn routine_1d4_release_slot(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_1d4_release_slot(mut m: Machine, object: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x04AE08)?
 
-    let slot_index = slot_claim_object.SLOT_INDEX.read(mut m, m.cpu.a[0].long())
+    let slot_index = slot_claim_object.SLOT_INDEX.read(mut m, object)
     let slot_offset = read_byte(mut m, ROUTINE_1D4_SLOT_OFFSET_TABLE.wrapping_add(sign_extended(slot_index))).to_u32()
-    m.cpu.d[0].set_word(slot_index)
-    m.cpu.d[1].set_long(slot_offset)
-    m.cpu.a[1].set_long(short_address(ROUTINE_1D4_SLOT_STATES.address).wrapping_add(slot_offset))
+    let claimed_slot = short_address(ROUTINE_1D4_SLOT_STATES.address).wrapping_add(slot_offset)
 
-    let slot_state = read_byte(mut m, m.cpu.a[1].long())
-    m.flags_cmp(slot_state, CLAIMED_SLOT)
+    let slot_state = read_byte(mut m, claimed_slot)
     if slot_state != CLAIMED_SLOT {
         m.charge(28 + 84 + 56 + 98 + 56 + 84 + 70 + 112)
-        return m.rts()
+        return slot_offset
     }
-    write_byte(mut m, m.cpu.a[1].long(), FREE_SLOT)
-    m.flags_move(FREE_SLOT)
+    write_byte(mut m, claimed_slot, FREE_SLOT)
     m.charge(28 + 84 + 56 + 98 + 56 + 84 + 56 + 84 + 112)
-    m.rts()
+    slot_offset
 }

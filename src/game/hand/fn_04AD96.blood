@@ -7,26 +7,20 @@ priv const FIRST_FRAME_04AD96: u8 = 6
 priv const STATUS_BIT_6_04AD96: u8 = 0x40
 priv const FLAGS_BIT_5: u8 = 0x20
 
-pub fn object_init_routine_1e4(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_init_routine_1e4(mut m: Machine, facing_word: u16, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x04AD96)?
 
-    let object = m.cpu.a[1].long()
     object_slot.ROUTINE.write(mut m, object, ROUTINE_1E4)
     object_slot.SCRIPT.write(mut m, object, ROUTINE_1E4_SPRITE_SCRIPT)
     object_slot.TILE_BASE.write(mut m, object, TILE_BASE_04AD96)
     object_slot.LAYER.write(mut m, object, LAYER_04AD96)
     object_slot.FRAME.write(mut m, object, FIRST_FRAME_04AD96)
-    let facing_word = m.cpu.d[5].word()
     write_word(mut m, object_slot.FACING.of(object), facing_word)
-    m.flags_move(facing_word)
 
     let status_high = read_byte(mut m, object_slot.STATUS.of(object))
     write_byte(mut m, object_slot.STATUS.of(object), status_high | STATUS_BIT_6_04AD96)
     let flags = object_slot.FLAGS.read(mut m, object)
     object_slot.FLAGS.write(mut m, object, flags | FLAGS_BIT_5)
-    // Z is the bit test of the last bset, made before bit 5 is set.
-    m.cpu.z.set(flags & FLAGS_BIT_5 == 0)
 
     m.charge(84 + 168 + 112 + 112 + 112 + 84 + 140 + 140 + 112)
-    m.rts()
 }

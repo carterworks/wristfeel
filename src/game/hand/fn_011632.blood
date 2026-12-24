@@ -6,30 +6,27 @@ priv const DONE: u8 = 1
 priv const FINAL_HEIGHT: u16 = 0x2A0
 priv const FINAL_HEIGHT_FIXED: u32 = 0x2A00000
 
-pub fn scene_3_repeat_or_finish(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn scene_3_repeat_or_finish(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x011632)?
 
     let wait = read_word(mut m, SCENE_3_MOVING_Y_FIXED.address)
-    m.flags_move(wait)
     if wait != 0 {
         m.charge(70 + 84 + 70 + 112)
-        return m.rts()
+        return
     }
 
     SCENE_3_MOVING_STATE.write(mut m, REPEAT_MOVING_STATE)
     let repeats = SCENE_3_REPEAT_COUNT.read(mut m)
     let remaining = repeats.wrapping_sub(1)
     SCENE_3_REPEAT_COUNT.write(mut m, remaining)
-    m.flags_sub(repeats, 1)
     if remaining != 0 {
         m.charge(70 + 84 + 56 + 112 + 112 + 70 + 112)
-        return m.rts()
+        return
     }
 
     SCENE_3_MOVING_STATE.write(mut m, FINISHED_STATE_011632)
     SCENE_3_DONE_FLAG.write(mut m, DONE)
     hint_trampoline_layout.TARGET.write(mut m, HINT_TRAMPOLINE, code.HINT_PALETTE_UPLOAD_ONESHOT)
-    m.flags_move(code.HINT_PALETTE_UPLOAD_ONESHOT)
     m.charge(70 + 84 + 56 + 112 + 112 + 56 + 112 + 112 + 168)
 
     m.sync(0x01180C)?
@@ -38,7 +35,5 @@ pub fn scene_3_repeat_or_finish(mut m: Machine) -> Exit needs { Game } fails { D
     GAMEPLAY_SHARED_COUNTER_1.write(mut m, FINAL_HEIGHT)
     SCENE_3_MOVING_Y_FIXED.write(mut m, FINAL_HEIGHT_FIXED)
     SCENE_3_STATE.write(mut m, FINISHED_STATE_011632)
-    m.flags_move(FINISHED_STATE_011632)
     m.charge(168 + 112 + 112 + 168 + 112 + 112)
-    m.rts()
 }

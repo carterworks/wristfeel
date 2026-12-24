@@ -1,7 +1,6 @@
 namespace game
 
-pub fn object_draw_hook_no_op(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_draw_hook_no_op(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x015F22)?
     m.charge(112)
-    m.rts()
 }

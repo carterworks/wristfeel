@@ -2,10 +2,9 @@ namespace game
 
 priv const SCRIPT_02451C: u32 = 0x1F5E22
 
-pub fn routine_40_state_00_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_40_state_00_init(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x02451C)?
 
-    let object = m.cpu.a[0].long()
     object_slot.SCRIPT.write(mut m, object, SCRIPT_02451C)
     object_slot.TILE_BASE.write(mut m, object, 0x6110)
     object_slot.LAYER.write(mut m, object, 3)
@@ -14,15 +13,11 @@ pub fn routine_40_state_00_init(mut m: Machine) -> Exit needs { Game } fails { D
     object_slot.SIGNAL_FLAGS.write(mut m, object, 0x0101)
     let y = level_object.Y.read(mut m, object)
     level_object.Y.write(mut m, object, y.wrapping_sub(8))
-    m.flags_sub(y, 8)
     m.charge(70 + 168 + 112 + 112 + 112 + 112 + 112 + 112 + 140)
-    m.call(code.OBJECT_STOP_MOTION, 0x024666)?
-    let object = m.cpu.a[0].long()
+    call.object_stop_motion(mut m, object)?
     level_object.STATE.write(mut m, object, 4)
     let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
     level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 4)
     object_slot.STEP_OFFSET.write(mut m, object, 2)
-    m.flags_move(2u16)
     m.charge(112 + 140 + 112 + 112)
-    m.rts()
 }

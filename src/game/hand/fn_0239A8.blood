@@ -3,13 +3,11 @@ namespace game
 priv const JUMP_VELOCITY_Y: u16 = 0xF800
 priv const SPEED_INDEX_MASK_0239A8: u8 = 0x07
 
-pub fn object_jump_toward_player_random_speed(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_jump_toward_player_random_speed(mut m: Machine, object: u32) -> u16 needs { Game } fails { Dropped } {
     m.sync(0x0239A8)?
 
-    let object = m.cpu.a[0].long()
     object_slot.VELOCITY_Y.write(mut m, object, JUMP_VELOCITY_Y)
     let player = short_address(PLAYER_OBJECT)
-    m.cpu.a[1].set_long(player)
     let offset = player_object_layout.X.read(mut m, player).wrapping_sub(level_object.X.read(mut m, object))
     let scaled_offset = offset << 2
 
@@ -24,13 +22,7 @@ pub fn object_jump_toward_player_random_speed(mut m: Machine) -> Exit needs { Ga
         m.charge(70)
     }
 
-    let sum = scaled_offset.wrapping_add(speed)
-    m.cpu.d[0].set_word(sum)
-    m.cpu.d[1].set_word(speed)
-    // X is the carry out of the final add.w d1,d0.
-    m.cpu.x.set((scaled_offset.to_u32() + speed.to_u32()) >> 16 != 0)
     object_slot.VELOCITY_X.write(mut m, object, speed)
-    m.flags_move(speed)
     m.charge(28 + 84 + 112)
-    m.rts()
+    speed
 }

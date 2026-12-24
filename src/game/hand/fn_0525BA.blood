@@ -1,13 +1,11 @@
 namespace game
 
-pub fn camera_set_y_from_object(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn camera_set_y_from_object(mut m: Machine, object: u32) -> u16 needs { Game } fails { Dropped } {
     m.sync(0x0525BA)?
 
-    let y = level_object.Y.read(mut m, m.cpu.a[0].long())
+    let y = level_object.Y.read(mut m, object)
     write_word(mut m, CAMERA_Y.address, y)
-    m.cpu.d[2].set_word(y)
-    m.flags_move(y)
 
     m.charge(84 + 84 + 112)
-    m.rts()
+    y
 }

@@ -3,40 +3,31 @@ namespace game
 priv const X_BY_DELAY_FRAMES: u32 = 0x01E7AC
 priv const Y_BY_DELAY_FRAMES: u32 = 0x01E7AD
 
-pub fn routine_b0_init_beside(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_b0_init_beside(mut m: Machine, player: u32, object: u32)
+    -> (u16, u16) needs { Game } fails { Dropped } {
     m.sync(0x01E76E)?
 
-    let player = m.cpu.a[0].long()
     let flags = object_slot.FLAGS.read(mut m, player)
     object_slot.FLAGS.write(mut m, player, flags & 0xFD)
     object_slot.LAYER.write(mut m, player, 2)
-    let at_a1 = m.cpu.a[1].long()
-    let delay_frames = read_byte(mut m, object_slot.DELAY_FRAMES.of(at_a1))
+    let delay_frames = read_byte(mut m, object_slot.DELAY_FRAMES.of(object))
     let shifted_delay_frames = delay_frames.wrapping_add(0x10).to_u16() >> 5
     let scaled_delay_frames = shifted_delay_frames << 1
     let entry = X_BY_DELAY_FRAMES.wrapping_add(sign_extended(scaled_delay_frames))
     let listed = read_byte(mut m, entry)
-    m.cpu.d[0].set_long(scaled_delay_frames.to_u32())
-    m.cpu.d[1].set_byte(listed)
-    m.flags_add(shifted_delay_frames, shifted_delay_frames)
-    m.flags_move(listed)
     m.charge(140 + 112 + 28 + 84 + 56 + 42 + 70 + 28 + 98)
     m.sync(0x01E78C)?
     let entry = Y_BY_DELAY_FRAMES.wrapping_add(sign_extended(scaled_delay_frames))
     let listed_2 = read_byte(mut m, entry)
     let extended_listed = listed_2.to_i8().to_u16()
-    let x = level_object.X.read(mut m, at_a1)
+    let x = level_object.X.read(mut m, object)
     let new_listed = listed.to_i8().to_u16().wrapping_add(x)
-    let y = level_object.Y.read(mut m, at_a1)
+    let y = level_object.Y.read(mut m, object)
     let new_listed_2 = extended_listed.wrapping_add(y)
     player_object_layout.X.write(mut m, player, new_listed)
     player_object_layout.Y.write(mut m, player, new_listed_2)
-    m.cpu.d[1].set_word(new_listed)
-    m.cpu.d[2].set_word(new_listed_2)
-    m.flags_add(extended_listed, y)
-    m.flags_move(new_listed_2)
     m.charge(98 + 28 + 28 + 84 + 84 + 84 + 84 + 140)
-    m.call(code.OBJECT_ANIMATION_RESTART, 0x01E7AA)?
+    call.object_animation_restart(mut m, player)?
     m.charge(112)
-    m.rts()
+    (new_listed, new_listed_2)
 }

@@ -3,18 +3,15 @@ namespace game
 priv const WATCHED_BUTTON_BIT: u8 = 0x10
 priv const ENTERED_STATE_01E3A4: u8 = 0x18
 
-pub fn level_object_enter_state_18_on_press_bit4(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn level_object_enter_state_18_on_press_bit4(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x01E3A4)?
 
     let newly_pressed = pad_state_bytes.NEWLY_PRESSED.read(mut m, PAD1_STATE.address)
     let pressed = newly_pressed & WATCHED_BUTTON_BIT != 0
-    m.cpu.z.set(!pressed)
     if pressed {
-        level_object.STATE.write(mut m, m.cpu.a[0].long(), ENTERED_STATE_01E3A4)
-        m.flags_move(ENTERED_STATE_01E3A4)
+        level_object.STATE.write(mut m, object, ENTERED_STATE_01E3A4)
         m.charge(112 + 70 + 112 + 112)
     } else {
         m.charge(112 + 56 + 112)
     }
-    m.rts()
 }

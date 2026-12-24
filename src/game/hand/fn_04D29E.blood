@@ -1,49 +1,37 @@
 namespace game
 
-pub fn routine_328_follow_next_object_x(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_328_follow_next_object_x(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x04D29E)?
 
-    let object = m.cpu.a[0].long()
     let state = level_object.STATE.read(mut m, object)
-    m.flags_move(state)
     m.charge(84)
     if state == 0 {
         m.charge(56 + 112)
-        return m.rts()
+        return
     }
     let part_index = routine_328_object.PART_INDEX.read(mut m, object)
     m.charge(70 + 112)
     if part_index != 2 {
-        m.flags_cmp(part_index, 2)
         m.charge(56 + 112)
-        return m.rts()
+        return
     }
     let next = object_slot.NEXT.read(mut m, object)
     let at_a1 = sign_extended(next)
     let x = level_object.X.read(mut m, at_a1)
     let new_x = x.wrapping_add(0x10)
     let x_2 = level_object.X.read(mut m, object)
-    m.cpu.d[0].set_word(new_x)
-    m.cpu.a[1].set_long(at_a1)
     m.charge(70 + 84 + 84 + 56 + 84)
     if new_x.to_i16() <= x_2.to_i16() {
         level_object.X.write(mut m, object, new_x)
-        m.flags_add(x, 0x10)
-        m.flags_move(new_x)
         m.charge(56 + 84 + 112)
-        return m.rts()
+        return
     }
     let new_x_2 = new_x.wrapping_sub(0x20)
-    m.flags_sub(new_x, 0x20)
-    m.flags_cmp(new_x_2, x_2)
-    m.cpu.d[0].set_word(new_x_2)
     m.charge(70 + 56 + 84)
     if new_x_2.to_i16() < x_2.to_i16() {
         m.charge(70 + 112)
-        return m.rts()
+        return
     }
     level_object.X.write(mut m, object, new_x_2)
-    m.flags_move(new_x_2)
     m.charge(56 + 84 + 112)
-    m.rts()
 }

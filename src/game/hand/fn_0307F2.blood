@@ -2,10 +2,9 @@ namespace game
 
 priv const SCRIPT_0307F2: u32 = 0x1FB342
 
-pub fn routine_128_state_00_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_128_state_00_init(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x0307F2)?
 
-    let object = m.cpu.a[0].long()
     let frame = object_slot.FRAME.read(mut m, object)
     object_slot.ROUTINE_SCRATCH.write(mut m, object, frame)
     object_slot.SCRIPT.write(mut m, object, SCRIPT_0307F2)
@@ -13,10 +12,8 @@ pub fn routine_128_state_00_init(mut m: Machine) -> Exit needs { Game } fails { 
     object_slot.LAYER.write(mut m, object, 2)
     let y = level_object.Y.read(mut m, object)
     level_object.Y.write(mut m, object, y.wrapping_sub(0x18))
-    m.flags_sub(y, 0x18)
     m.charge(70 + 140 + 168 + 112 + 112 + 140 + 140)
-    m.call(code.OBJECT_STOP_MOTION, 0x030A26)?
-    let object = m.cpu.a[0].long()
+    call.object_stop_motion(mut m, object)?
     object_slot.STEP_OFFSET.write(mut m, object, 1)
     object_slot.BLINK_MASK.write(mut m, object, 0)
     level_object.STATE.write(mut m, object, 4)
@@ -24,16 +21,12 @@ pub fn routine_128_state_00_init(mut m: Machine) -> Exit needs { Game } fails { 
     let substate = level_object.SUBSTATE.read(mut m, object)
     let new_substate = substate & 1
     level_object.SUBSTATE.write(mut m, object, new_substate)
-    m.cpu.d[0].set_byte(new_substate)
     m.charge(112 + 112 + 112 + 112 + 84 + 56 + 84 + 28)
     if new_substate == 0 {
         object_slot.FRAME.write(mut m, object, 0)
-        m.flags_move(0u8)
         m.charge(56 + 112 + 112)
-        return m.rts()
+        return
     }
     object_slot.FRAME.write(mut m, object, 1)
-    m.flags_move(1u8)
     m.charge(70 + 112 + 112)
-    m.rts()
 }

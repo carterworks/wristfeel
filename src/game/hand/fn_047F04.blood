@@ -2,30 +2,21 @@ namespace game
 
 priv const ROW_SHIFT: u32 = 4
 
-pub fn object_setup_next_from_table(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_setup_next_from_table(mut m: Machine, object: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x047F04)?
 
-    let object = m.cpu.a[0].long()
-    let next = sign_extended(object_slot.NEXT.read(mut m, object))
-    m.cpu.a[1].set_long(next)
+    let child = sign_extended(object_slot.NEXT.read(mut m, object))
     let substate = level_object.SUBSTATE.read(mut m, object).to_u32()
     let row_offset = substate << ROW_SHIFT
-    m.cpu.d[0].set_long(row_offset)
-    // X keeps the last bit the lsl.w shifted out, which is zero for a byte index.
-    m.cpu.x.set(false)
     let row = LINKED_OBJECT_SETUP_TABLE + row_offset
-    let child = m.cpu.a[1].long()
 
     let routine = linked_object_setup_row.ROUTINE.read(mut m, row)
     object_slot.ROUTINE.write(mut m, child, routine)
     write_byte(
-        mut m,
-        object_slot.TIMER_LIMIT.of(child),
-        linked_object_setup_row.CHILD_TIMER_LIMIT_HIGH.read(mut m, row)
+        mut m, object_slot.TIMER_LIMIT.of(child), linked_object_setup_row.CHILD_TIMER_LIMIT_HIGH.read(mut m, row)
     )
     let x = linked_object_setup_row.X.read(mut m, row)
     level_object.X.write(mut m, child, x)
-    m.flags_move(x)
     m.charge(84 + 28 + 84 + 42 + 56 + 126 + 154 + 154)
 
     m.sync(0x047F20)?
@@ -34,7 +25,6 @@ pub fn object_setup_next_from_table(mut m: Machine) -> Exit needs { Game } fails
     write_long(mut m, object_slot.FACING.of(child), linked_object_setup_row.CHILD_FACING_LONG.read(mut m, row))
     let last = linked_object_setup_row.CHILD_STATE_SCRATCH_LONG.read(mut m, row)
     write_long(mut m, object_slot.STATE_SCRATCH.of(child), last)
-    m.flags_move(last)
     m.charge(154 + 210 + 210 + 112)
-    m.rts()
+    row_offset
 }

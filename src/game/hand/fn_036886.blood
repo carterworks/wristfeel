@@ -3,20 +3,17 @@ namespace game
 priv const LIFT: u16 = 0x10
 priv const DROP: u16 = 4
 
-pub fn object_place_linked_object_above(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_place_linked_object_above(mut m: Machine, object: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x036886)?
 
-    let object = m.cpu.a[0].long()
     let linked = sign_extended(object_slot.STATE_SCRATCH.read(mut m, object))
-    m.cpu.a[1].set_long(linked)
 
     write_word(mut m, object_slot.POSITION_X.of(linked), read_word(mut m, object_slot.POSITION_X.of(object)))
     write_word(mut m, object_slot.POSITION_Y.of(linked), read_word(mut m, object_slot.POSITION_Y.of(object)))
     let lifted = read_word(mut m, object_slot.POSITION_Y.of(linked)).wrapping_sub(LIFT)
     let placed = lifted.wrapping_add(DROP)
     write_word(mut m, object_slot.POSITION_Y.of(linked), placed)
-    m.flags_add(lifted, DROP)
 
     m.charge(84 + 140 + 140 + 140 + 112 + 112)
-    m.rts()
+    linked
 }

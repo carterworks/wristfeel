@@ -4,10 +4,10 @@ priv const ROUTINE_2EC: u16 = 0x2EC
 priv const OTHER_ROUTINE_FRAME_STEP: u8 = 9
 priv const OTHER_ROUTINE_ROW_OFFSET: u32 = 4
 
-pub fn follower_offset_from_leader_position(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn follower_offset_from_leader_position(mut m: Machine, object: u32)
+    -> (u16, u16) needs { Game } fails { Dropped } {
     m.sync(0x037404)?
 
-    let object = m.cpu.a[0].long()
     let row_offset: u32 = 0
     m.charge(28 + 84)
     if object_slot.ROUTINE.read(mut m, object) == ROUTINE_2EC {
@@ -18,7 +18,6 @@ pub fn follower_offset_from_leader_position(mut m: Machine) -> Exit needs { Game
         row_offset = OTHER_ROUTINE_ROW_OFFSET
         m.charge(56 + 140 + 28)
     }
-    m.cpu.d[0].set_long(row_offset)
 
     let row = FOLLOWER_OFFSET_BY_ROUTINE_TABLE + row_offset
     let dx = frame_offset_row.DX.read(mut m, row)
@@ -31,15 +30,12 @@ pub fn follower_offset_from_leader_position(mut m: Machine) -> Exit needs { Game
         dy = negated(dy)
         m.charge(56 + 28 + 28)
     }
-    m.cpu.d[1].set_word(dx)
-    m.cpu.d[2].set_word(dy)
 
     let x = level_object.X.read(mut m, object)
     level_object.X.write(mut m, object, x.wrapping_add(dx))
     let y = level_object.Y.read(mut m, object)
     let moved_y = y.wrapping_add(dy)
     level_object.Y.write(mut m, object, moved_y)
-    m.flags_add(y, dy)
     m.charge(112 + 112 + 112)
-    m.rts()
+    (dx, dy)
 }

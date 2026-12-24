@@ -1,16 +1,13 @@
 namespace game
 
-pub fn gameplay_d_increment_counter1_40_set_y_high_7e(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn gameplay_d_increment_counter1_40_set_y_high_7e(mut m: Machine, fixed_y: u32) needs { Game } fails { Dropped } {
     m.sync(0x022A50)?
 
     let counter = GAMEPLAY_SHARED_COUNTER_1.read(mut m)
     let updated = counter.wrapping_add(0x40)
     GAMEPLAY_SHARED_COUNTER_1.write(mut m, updated)
-    m.flags_add(counter, 0x40)
 
-    object_y_fixed_layout.HIGH_BYTE.write(mut m, m.cpu.a[5].long(), 0x7E)
-    m.flags_move(0x7Eu8)
+    object_y_fixed_layout.HIGH_BYTE.write(mut m, fixed_y, 0x7E)
 
     m.charge(70 + 140 + 112 + 112)
-    m.rts()
 }

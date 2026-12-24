@@ -1,20 +1,17 @@
 namespace game
 
-pub fn scene_hook_jump_slot_00_end_with_mode_8c81(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn scene_hook_jump_slot_00_end_with_mode_8c81(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x056EE8)?
 
     let flag = object_pair_position_layout.FLAG.read(mut m, OBJECT_PAIR_POSITION.address)
-    m.flags_move(flag)
     m.charge(84)
     if flag == 0 {
         m.charge(70 + 112)
-        return m.rts()
+        return
     }
     m.charge(56)
     m.sync(0x056EEE)?
     VDP_CONTROL.write_word(mut m, 0x8C81)
     SCENE_PHASE.write(mut m, 2)
-    m.flags_move(2u16)
     m.charge(140 + 112 + 112)
-    m.rts()
 }

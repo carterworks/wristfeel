@@ -8,10 +8,9 @@ priv const WIDE_EXTENT_05068A: u8 = 0x10
 priv const NARROW_EXTENT_05068A: u8 = 8
 priv const TILE_STEP_05068A: u16 = 0x4F9
 
-pub fn routine_3d0_set_sprite_and_box(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_3d0_set_sprite_and_box(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x05068A)?
 
-    let object = m.cpu.a[0].long()
     let state = read_byte(mut m, object_slot.STATE.of(object))
     let next_state = state.wrapping_add(STATE_STEP_05068A)
     write_byte(mut m, object_slot.STATE.of(object), next_state)
@@ -21,10 +20,6 @@ pub fn routine_3d0_set_sprite_and_box(mut m: Machine) -> Exit needs { Game } fai
     object_slot.LAYER.write(mut m, object, BOX_LAYER_05068A)
     let old_status = read_byte(mut m, object_slot.STATUS.of(object))
     write_byte(mut m, object_slot.STATUS.of(object), old_status | STATUS_HIGH_BIT_6_05068A)
-    // X comes from the addq; the moves and the bset after it leave X alone.
-    m.flags_add(state, STATE_STEP_05068A)
-    m.flags_move(BOX_LAYER_05068A)
-    m.cpu.z.set(old_status & STATUS_HIGH_BIT_6_05068A == 0)
     m.charge(70 + 112 + 112 + 168 + 112 + 112 + 140)
 
     m.sync(0x050760)?
@@ -36,7 +31,5 @@ pub fn routine_3d0_set_sprite_and_box(mut m: Machine) -> Exit needs { Game } fai
     let tile_base = object_slot.TILE_BASE.read(mut m, object)
     let moved_tile_base = tile_base.wrapping_add(TILE_STEP_05068A)
     object_slot.TILE_BASE.write(mut m, object, moved_tile_base)
-    m.flags_add(tile_base, TILE_STEP_05068A)
     m.charge(112 + 112 + 112 + 112 + 140 + 112)
-    m.rts()
 }

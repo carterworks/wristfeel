@@ -3,18 +3,13 @@ namespace game
 priv const LOW_14_BITS: u16 = 0x3FFF
 priv const WRITE_COMMAND_BIT: u16 = 0x4000
 
-pub fn vdp_address_command(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn vdp_address_command(mut m: Machine, address: u16) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x004D10)?
 
-    let address = m.cpu.d[0].word()
     let first_word = (address & LOW_14_BITS | WRITE_COMMAND_BIT).to_u32()
     let second_word = (address >> 14).to_u32()
     let command = first_word << 16 | second_word
 
-    m.cpu.d[0].set_long(command)
-    // X is always clear here: the lsr.w #2 shifts out a bit that is zero.
-    m.cpu.x.set(false)
-    m.flags_move(command)
     m.charge(462)
-    m.rts()
+    command
 }

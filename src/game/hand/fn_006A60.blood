@@ -3,22 +3,17 @@ namespace game
 priv const MOST_LIVES: u8 = 99
 priv const EXTRA_LIFE_SOUND: u8 = 0x26
 
-pub fn lives_increment(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn lives_increment(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x006A60)?
 
     let lives = LIVES_REMAINING.read(mut m)
     if lives.to_i8() >= MOST_LIVES.to_i8() {
-        m.flags_cmp(lives, MOST_LIVES)
         m.charge(112 + 70)
     } else {
         LIVES_REMAINING.write(mut m, lives.wrapping_add(1))
-        m.flags_add(lives, 1u8)
         HUD_REDRAW_FLAG.write(mut m, 1)
-        m.cpu.d[0].set_byte(EXTRA_LIFE_SOUND)
-        m.flags_move(EXTRA_LIFE_SOUND)
         m.charge(112 + 56 + 112 + 112 + 56 + 140)
-        m.call(code.SOUND_COMMAND_PUSH, 0x006A7C)?
+        call.sound_command_push(mut m, EXTRA_LIFE_SOUND)?
     }
     m.charge(112)
-    m.rts()
 }

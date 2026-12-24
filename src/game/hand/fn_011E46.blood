@@ -1,23 +1,17 @@
 namespace game
 
-pub fn gameplay_b_effect_x_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn gameplay_b_effect_x_step(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x011E46)?
 
     let shared = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
     if shared.to_i16() <= 0x90 {
-        m.flags_cmp(shared, 0x90)
         m.charge(70 + 112 + 70 + 112)
     } else {
         let x_fixed = read_long(mut m, EFFECT_X_FIXED.address)
         let reduced = x_fixed.wrapping_sub(0x4000)
         write_long(mut m, EFFECT_X_FIXED.address, reduced)
         let x_high_word = (reduced >> 16).to_u16()
-        m.cpu.d[0].set_word(x_high_word)
         write_word(mut m, GAMEPLAY_SHARED_VALUE.address, x_high_word)
-        m.flags_move(x_high_word)
-        // subi.l sets X and the following moves leave it alone.
-        m.cpu.x.set(x_fixed < 0x4000)
         m.charge(70 + 112 + 56 + 224 + 84 + 84 + 112)
     }
-    m.rts()
 }

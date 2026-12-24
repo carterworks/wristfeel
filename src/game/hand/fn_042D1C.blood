@@ -3,29 +3,23 @@ namespace game
 priv const TICK_MASK: u16 = 0xFFF
 priv const STATE_STEP_042D1C: u8 = 4
 
-pub fn object_advance_on_event_latch_tick(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_advance_on_event_latch_tick(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x042D1C)?
 
     let latch = LEVEL_EVENT_LATCH.read(mut m)
     if latch == 0 {
-        m.flags_move(latch)
         m.charge(70 + 84 + 70 + 112)
-        return m.rts()
+        return
     }
 
     let tick = FRAME_COUNTER.read(mut m) & TICK_MASK
-    m.cpu.d[0].set_word(tick)
     if tick != 0 {
-        m.flags_move(tick)
         m.charge(70 + 84 + 56 + 84 + 56 + 70 + 112)
-        return m.rts()
+        return
     }
 
-    let object = m.cpu.a[0].long()
     let state = read_byte(mut m, object_slot.STATE.of(object))
     let next_state = state.wrapping_add(STATE_STEP_042D1C)
     write_byte(mut m, object_slot.STATE.of(object), next_state)
-    m.flags_add(state, STATE_STEP_042D1C)
     m.charge(70 + 84 + 56 + 84 + 56 + 56 + 112 + 112)
-    m.rts()
 }

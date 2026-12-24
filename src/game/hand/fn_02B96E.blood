@@ -5,24 +5,20 @@ priv const MIRRORED_02B96E: u8 = 0x80
 priv const VELOCITY_RIGHT_NO_Y_02B96E: u32 = 0x0700_0000
 priv const VELOCITY_LEFT_NO_Y_02B96E: u32 = 0xF900_0000
 
-pub fn routine_5b8_start_moving_x_700_by_side(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_5b8_start_moving_x_700_by_side(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x02B96E)?
 
-    let object = m.cpu.a[0].long()
     object_slot.ANIMATION.write(mut m, object, MOVING_ANIMATION_02B96E)
     object_slot.FRAME_INDEX.write(mut m, object, 0)
 
     if ROUTINE_5B8_SIDE_CHOICE.read(mut m) == 0 {
         routine_5b8_object.MIRROR_BIT.write(mut m, object, MIRRORED_02B96E)
         write_long(mut m, object_slot.VELOCITY_X.of(object), VELOCITY_RIGHT_NO_Y_02B96E)
-        m.flags_move(VELOCITY_RIGHT_NO_Y_02B96E)
         m.charge(112 + 112 + 84 + 56 + 112 + 168 + 112)
-        return m.rts()
+        return
     }
 
     routine_5b8_object.MIRROR_BIT.write(mut m, object, 0)
     write_long(mut m, object_slot.VELOCITY_X.of(object), VELOCITY_LEFT_NO_Y_02B96E)
-    m.flags_move(VELOCITY_LEFT_NO_Y_02B96E)
     m.charge(112 + 112 + 84 + 70 + 112 + 168 + 112)
-    m.rts()
 }

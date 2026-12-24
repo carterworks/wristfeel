@@ -2,18 +2,15 @@ namespace game
 
 priv const FRAME_PHASE_MASK_043BCC: u16 = 7
 
-pub fn object_pick_substate_and_facing_by_frame(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_pick_substate_and_facing_by_frame(mut m: Machine, object: u32) -> u16 needs { Game } fails { Dropped } {
     m.sync(0x043BCC)?
 
-    let object = m.cpu.a[0].long()
     let phase = FRAME_COUNTER.read(mut m) & FRAME_PHASE_MASK_043BCC
-    m.cpu.d[1].set_word(phase)
     let byte = read_byte(mut m, FRAME_PHASE_FACING_TABLE + phase.to_u32())
     object_slot.FACING.write(mut m, object, byte)
     let substate = read_byte(mut m, FRAME_PHASE_SUBSTATE_TABLE + phase.to_u32())
     level_object.SUBSTATE.write(mut m, object, substate)
-    m.flags_move(substate)
 
     m.charge(84 + 56 + 154 + 154 + 112)
-    m.rts()
+    phase
 }

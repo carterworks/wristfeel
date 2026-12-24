@@ -3,20 +3,15 @@ namespace game
 priv const AWAITED_CUE: u8 = 6
 priv const CUE_STATE: u8 = 4
 
-pub fn cue_follower_state_on_cue_6(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn cue_follower_state_on_cue_6(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x030176)?
 
     let cue_pattern = short_address(ROUTINE_460_CUE_PATTERN.address)
-    m.cpu.a[1].set_long(cue_pattern)
     let cue = routine_460_cue_pattern_layout.CUE_VALUE.read(mut m, cue_pattern)
-    m.cpu.d[0].set_byte(cue)
-    m.flags_cmp(cue, AWAITED_CUE)
     if cue != AWAITED_CUE {
         m.charge(70 + 56 + 84 + 56 + 70 + 112)
-        return m.rts()
+        return
     }
-    level_object.STATE.write(mut m, m.cpu.a[0].long(), CUE_STATE)
-    m.flags_move(CUE_STATE)
+    level_object.STATE.write(mut m, object, CUE_STATE)
     m.charge(70 + 56 + 84 + 56 + 56 + 112 + 112)
-    m.rts()
 }

@@ -4,18 +4,15 @@ priv const SCRIPT_035346: u32 = 0x1FB8B8
 priv const LEFT_X_BY_SUBSTATE: u32 = 0x0355E2
 priv const RIGHT_X_BY_SUBSTATE: u32 = 0x0355EA
 
-pub fn routine_4dc_state_00_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_4dc_state_00_init(mut m: Machine, object: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x035346)?
 
-    let object = m.cpu.a[0].long()
     object_slot.SCRIPT.write(mut m, object, SCRIPT_035346)
     object_slot.TILE_BASE.write(mut m, object, 0x2420)
     object_slot.LAYER.write(mut m, object, 2)
     level_object.STATE.write(mut m, object, 4)
-    m.flags_move(4u8)
     m.charge(70 + 168 + 112 + 112 + 112 + 140)
-    m.call(code.OBJECT_STOP_MOTION, 0x0355BA)?
-    let object = m.cpu.a[0].long()
+    call.object_stop_motion(mut m, object)?
     object_slot.STEP_OFFSET.write(mut m, object, 1)
     let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
     level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 4)
@@ -29,9 +26,6 @@ pub fn routine_4dc_state_00_init(mut m: Machine) -> Exit needs { Game } fails { 
     let entry = RIGHT_X_BY_SUBSTATE.wrapping_add(sign_extended(scaled_substate))
     let listed = read_word(mut m, entry)
     span_object.RIGHT_X.write(mut m, object, listed)
-    m.cpu.d[0].set_long(scaled_substate.to_u32())
-    m.flags_add(wide_substate, wide_substate)
-    m.flags_move(listed)
     m.charge(112 + 140 + 112 + 28 + 84 + 28 + 154 + 154 + 112)
-    m.rts()
+    scaled_substate.to_u32()
 }

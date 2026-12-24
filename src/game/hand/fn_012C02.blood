@@ -2,12 +2,10 @@ namespace game
 
 priv const OBJECT_LIMIT_X_MIN_VALUE: u16 = 0x0EA8
 
-pub fn gameplay_b_set_object_limit_x_min_ea8(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn gameplay_b_set_object_limit_x_min_ea8(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x012C02)?
 
     OBJECT_LIMIT_X_MIN.write(mut m, OBJECT_LIMIT_X_MIN_VALUE)
-    m.flags_move(OBJECT_LIMIT_X_MIN_VALUE)
 
     m.charge(70 + 112 + 112)
-    m.rts()
 }

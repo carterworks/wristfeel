@@ -5,22 +5,18 @@ priv const NEXT_STATE_LAYER: u8 = 1
 priv const MOVE_VELOCITY_X: u16 = 0x400
 priv const MOVE_VELOCITY_Y: u16 = 0x80
 
-pub fn object_advance_state_and_move_right_down(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_advance_state_and_move_right_down(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x0519B6)?
 
-    let object = m.cpu.a[0].long()
     let state = read_byte(mut m, object_slot.STATE.of(object))
     let next_state = state.wrapping_add(STATE_STEP_0519B6)
     write_byte(mut m, object_slot.STATE.of(object), next_state)
-    m.flags_add(state, STATE_STEP_0519B6)
 
     object_slot.SCRIPT.write(mut m, object, ROUTINE_670_SPRITE_SCRIPT)
     object_slot.FRAME.write(mut m, object, 0)
     object_slot.LAYER.write(mut m, object, NEXT_STATE_LAYER)
     object_slot.VELOCITY_X.write(mut m, object, MOVE_VELOCITY_X)
     object_slot.VELOCITY_Y.write(mut m, object, MOVE_VELOCITY_Y)
-    m.flags_move(MOVE_VELOCITY_Y)
 
     m.charge(70 + 112 + 168 + 112 + 112 + 112 + 112 + 112)
-    m.rts()
 }

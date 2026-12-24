@@ -3,45 +3,31 @@ namespace game
 priv const PARTNER_HELD_021240: u8 = 3
 priv const PARTNER_RAISE_021240: u16 = 8
 
-pub fn routine_450_hold_partner(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_450_hold_partner(mut m: Machine, object: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x021240)?
-    let object = m.cpu.a[0].long()
-    let slot = read_byte(mut m, ROUTINE_450_PARTNER_SLOT_TABLE + routine_450_object.VARIANT.read(mut m, object).to_u32()).to_u16()
-    let state_entry = short_address(ROUTINE_450_PARTNER_STATES.address).wrapping_add(slot.to_u32())
-    let object_entry = short_address(ROUTINE_450_PARTNER_OBJECTS).wrapping_add(slot.to_u32()).wrapping_add(
-        slot.to_u32()
-    )
-    let slot_offset = slot + slot
-    m.flags_add(slot, slot)
-    m.cpu.d[0].set_long(slot_offset.to_u32())
-    m.cpu.a[1].set_long(state_entry)
-    m.cpu.a[2].set_long(object_entry)
+    let variant = routine_450_object.VARIANT.read(mut m, object).to_u32()
+    let slot = read_byte(mut m, ROUTINE_450_PARTNER_SLOT_TABLE + variant).to_u32()
+    let state_entry = short_address(ROUTINE_450_PARTNER_STATES.address).wrapping_add(slot)
+    let object_entry = short_address(ROUTINE_450_PARTNER_OBJECTS).wrapping_add(2 * slot)
     let partner = read_word(mut m, object_entry)
-    m.flags_move(partner)
     m.charge(28 + 84 + 56 + 56 + 98 + 56 + 28 + 56 + 56)
     if partner == 0 {
         m.charge(70 + 112)
-        return m.rts()
+        return object_entry
     }
     m.charge(56)
     m.sync(0x02125C)?
 
-    let object = m.cpu.a[0].long()
-    let partner_object = sign_extended(read_word(mut m, m.cpu.a[2].long()))
-    m.cpu.a[2].set_long(partner_object)
-    let partner_state = read_byte(mut m, m.cpu.a[1].long())
-    m.flags_cmp(partner_state, PARTNER_HELD_021240)
+    let partner_object = sign_extended(read_word(mut m, object_entry))
+    let partner_state = read_byte(mut m, state_entry)
     if partner_state != PARTNER_HELD_021240 {
         m.charge(56 + 84 + 70 + 112)
-        return m.rts()
+        return partner_object
     }
     write_word(mut m, object_slot.POSITION_X.of(partner_object), read_word(mut m, object_slot.POSITION_X.of(object)))
     let self_y = read_word(mut m, object_slot.POSITION_Y.of(object))
     let raised_y = self_y.wrapping_sub(PARTNER_RAISE_021240)
-    m.flags_sub(self_y, PARTNER_RAISE_021240)
-    m.cpu.d[0].set_word(raised_y)
     write_word(mut m, object_slot.POSITION_Y.of(partner_object), raised_y)
-    m.flags_move(raised_y)
     m.charge(56 + 84 + 56 + 140 + 84 + 28 + 84 + 112)
-    m.rts()
+    partner_object
 }
