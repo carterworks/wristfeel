@@ -3,7 +3,7 @@ namespace platform.hashes
 
 priv const POLYNOMIAL: u32 = 0xEDB8_8320
 /// How far below the stack pointer something may be left that a call or an interrupt put there.
-pub const LEFTOVERS: u32 = 256
+pub const LEFTOVERS: u32 = 32
 
 /// Eight bytes at a time: checksums are a third of a replay's time otherwise.
 @repr(C)
@@ -113,5 +113,5 @@ priv fn line_with(m: game.Machine, ram: [u8; 0x1_0000]) -> str {
 test "only what is just below the stack pointer is left out" {
     let ram = [1u8; 0x1_0000]
     let kept = without_leftovers(ram, 0xFFFF_FDFC)
-    for place in 0u32..0x1_0000 { assert kept[place] == (if place >= 0xFCFC && place < 0xFDFC { 0u8 } else { 1u8 }) }
+    for place in 0u32..0x1_0000 { assert kept[place] == (if place >= 0xFDDC && place < 0xFDFC { 0u8 } else { 1u8 }) }
 }
