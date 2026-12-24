@@ -78,6 +78,9 @@ pub fn Machine.call(mut m: Machine, mut cpu: Cpu) fails { Stop } {
     }
     after.set_ccr(rest >> 8)
     cpu.take(after, m.changed_by(callee))
+    let given = Cpu { ..cpu }
+    for index in 0u32..15 { if index < 8 { given.d[index] = left[index] } else { given.a[index - 8] = left[index] } }
+    cpu.take(given, m.always_set_by(callee))
     let time = (rest & 0xFF).to_i64()
     cpu.cycles += time * CLOCKS_FOR_EACH
     cpu.refresh_deadline = cpu.cycles + time * REFRESH_FOR_EACH

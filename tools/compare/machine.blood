@@ -462,9 +462,12 @@ pub fn Machine.leave_original(mut m: Machine, mut cpu: Cpu, target: u32) fails {
     fail m.exit_of_original(cpu, target)
 }
 
-/// For a rewrite that gives values, where the original goes on in another function that is a call, and then its end.
+/// For a rewrite that gives values, where the original goes on in another function that is a call, and then a return.
 priv fn Machine.call_last(mut m: Machine, mut cpu: Cpu) -> Stop fails { Stop } {
+    cpu.a[7] = cpu.a[7].wrapping_sub(4)
     m.call(mut cpu)?
+    cpu.pc = m.read(mut cpu, cpu.a[7], 4)?
+    cpu.a[7] = cpu.a[7].wrapping_add(4)
     Stop { kind: .Exit }
 }
 

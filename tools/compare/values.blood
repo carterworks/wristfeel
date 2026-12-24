@@ -89,6 +89,13 @@ pub fn Machine.changed_by(m: Machine, callee: u32) -> Locations {
     if m.tables.values.are_used() { m.tables.values.callee(callee).changes } else { ALL }
 }
 
+/// The registers that `callee` gives and does not take. What they held before cannot come out of it.
+pub fn Machine.always_set_by(m: Machine, callee: u32) -> Locations {
+    if !m.tables.values.are_used() { return Locations {} }
+    let Passed { takes, gives, changes, .. } = m.tables.values.callee(callee)
+    Locations { registers: gives.registers & changes.registers & ~takes.registers, flags: 0 }
+}
+
 /// Whether the original may keep something at `address` that the rewrite has in a variable.
 @inline
 pub fn Machine.is_own_stack(m: Machine, address: u32) -> bool {
