@@ -1,18 +1,15 @@
 namespace game
 
-pub fn part_objects_set_substate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn part_objects_set_substate(mut m: Machine, substate: u8) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x03FCAE)?
 
-    let substate = m.cpu.d[0].byte()
     let part_object_0 = sign_extended(PART_OBJECT_0.read(mut m))
     level_object.SUBSTATE.write(mut m, part_object_0, substate)
     let part_object_1 = sign_extended(PART_OBJECT_1.read(mut m))
     level_object.SUBSTATE.write(mut m, part_object_1, substate)
     let last_part = sign_extended(PART_OBJECT_2.read(mut m))
     level_object.SUBSTATE.write(mut m, last_part, substate)
-    m.cpu.a[3].set_long(last_part)
-    m.flags_move(substate)
 
     m.charge(84 + 84 + 84 + 84 + 84 + 84 + 112)
-    m.rts()
+    last_part
 }

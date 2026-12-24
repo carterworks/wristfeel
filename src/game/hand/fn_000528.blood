@@ -1,7 +1,6 @@
 namespace game
 
-pub fn shared_no_op(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn shared_no_op(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x000528)?
     m.charge(112)
-    m.rts()
 }

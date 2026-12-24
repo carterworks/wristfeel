@@ -9,9 +9,8 @@ priv const MAPPING: u8 = 1
 priv const START_RIGHT: u16 = 0x18
 priv const START_DOWN: u16 = 0x10
 
-pub fn routine_3d8_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_3d8_init(mut m: Machine, object: u32) -> (u16, u16) needs { Game } fails { Dropped } {
     m.sync(0x050CC2)?
-    let object = m.cpu.a[0].long()
     let state = read_byte(mut m, object_slot.STATE.of(object))
     let next_state = state.wrapping_add(STATE_STEP_050CC2)
     write_byte(mut m, object_slot.STATE.of(object), next_state)
@@ -23,9 +22,6 @@ pub fn routine_3d8_init(mut m: Machine) -> Exit needs { Game } fails { Dropped }
     write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
     write_long(mut m, object_slot.SIZE_A.of(object), BOTH_SIZES)
     object_slot.MAPPING.write(mut m, object, MAPPING)
-    // X comes from the addq; the moves and the bsets after it leave X alone.
-    m.cpu.x.set((state.to_u16() + STATE_STEP_050CC2.to_u16()) >> 8 != 0)
-    m.flags_move(MAPPING)
     m.charge(70 + 112 + 112 + 140 + 140 + 168 + 168 + 112)
     m.sync(0x050D98)?
 
@@ -35,15 +31,10 @@ pub fn routine_3d8_init(mut m: Machine) -> Exit needs { Game } fails { Dropped }
     routine_3d8_object.HOME_Y.write(mut m, object, y)
     let start_x = x.wrapping_add(START_RIGHT)
     let start_y = y.wrapping_add(START_DOWN)
-    m.cpu.d[1].set_word(start_x)
-    m.cpu.d[2].set_word(start_y)
     write_word(mut m, object_slot.POSITION_X.of(object), start_x)
     write_word(mut m, object_slot.POSITION_Y.of(object), start_y)
     routine_3d8_object.SLIDE_OFFSET.write(mut m, object, 0)
     object_slot.FRAME.write(mut m, object, 0)
-    m.flags_move(0u8)
-    // addi.w #0x10,d2 is the last instruction that sets X
-    m.cpu.x.set((y.to_u32() + START_DOWN.to_u32()) >> 16 != 0)
     m.charge(84 + 84 + 84 + 84 + 56 + 56 + 84 + 84 + 112 + 112 + 112)
-    m.rts()
+    (start_x, start_y)
 }

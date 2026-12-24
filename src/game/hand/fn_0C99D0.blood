@@ -1,16 +1,14 @@
 namespace game
 
-pub fn z80_bus_wait(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn z80_bus_wait(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x0C99D0)?
 
     while true {
         Z80_BUS_CONTROL.write_word(mut m, 0x0100)
-        m.flags_move(0x0100u16)
         m.charge(140)
         while true {
             m.sync(0x0C99D8)?
             let z80_bus_control = Z80_BUS_CONTROL.read_byte(mut m)
-            m.cpu.z.set(z80_bus_control & 1 == 0)
             m.charge(140)
             if z80_bus_control & 1 != 0 {
                 m.charge(70)
@@ -21,7 +19,6 @@ pub fn z80_bus_wait(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
         }
         m.sync(0x0C99E2)?
         let z80_is_busy = Z80_IS_BUSY.read_byte(mut m)
-        m.flags_move(z80_is_busy)
         m.charge(112)
         if z80_is_busy == 0 {
             m.charge(70)
@@ -30,10 +27,8 @@ pub fn z80_bus_wait(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
         m.charge(56)
         m.sync(0x0C99EA)?
         Z80_BUS_CONTROL.write_word(mut m, 0)
-        m.flags_move(0u16)
         m.charge(140 + 28 + 28 + 28 + 28 + 28 + 70)
         m.sync(0x0C99D0)?
     }
     m.charge(112)
-    m.rts()
 }

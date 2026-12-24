@@ -2,18 +2,13 @@ namespace game
 
 priv const ROW_MASK_024BFE: u8 = 7
 
-pub fn object_pick_random_timer_limit(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_pick_random_timer_limit(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x024BFE)?
 
     let random = random_value_layout.HIGH_WORD_LOW_BYTE.read(mut m, RANDOM_VALUE.address)
     let row_offset = (random & ROW_MASK_024BFE) * 2
-    m.cpu.d[0].set_word(row_offset.to_u16())
     let limit = read_word(mut m, RANDOM_TIMER_LIMIT_TABLE + row_offset.to_u32())
-    object_slot.TIMER_LIMIT.write(mut m, m.cpu.a[0].long(), limit)
-    // X comes from the add.w that doubled the index, which never carries.
-    m.cpu.x.set(false)
-    m.flags_move(limit)
+    object_slot.TIMER_LIMIT.write(mut m, object, limit)
 
     m.charge(84 + 56 + 28 + 154 + 112)
-    m.rts()
 }

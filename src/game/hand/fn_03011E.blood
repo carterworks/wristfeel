@@ -3,31 +3,27 @@ namespace game
 priv const CARRIED_OFFSET_LEFT: u16 = 4
 priv const CARRIED_OFFSET_UP: u16 = 0x16
 
-pub fn carrier_object_place_carried(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn carrier_object_place_carried(mut m: Machine, carrier: u32) needs { Game } fails { Dropped } {
     m.sync(0x03011E)?
 
-    let carrier = m.cpu.a[0].long()
     let carried = carrier_object.CARRIED_OBJECT.read(mut m, carrier)
-    m.flags_move(carried)
     if carried == 0 {
         m.charge(84 + 56 + 112)
-        return m.rts()
+        return
     }
 
-    m.cpu.a[1].set_long(sign_extended(carried))
+    let carried_object = sign_extended(carried)
     let new_x = level_object.X.read(mut m, carrier)
-    level_object.X.write(mut m, m.cpu.a[1].long(), new_x)
+    level_object.X.write(mut m, carried_object, new_x)
     let new_y = level_object.Y.read(mut m, carrier)
-    level_object.Y.write(mut m, m.cpu.a[1].long(), new_y)
+    level_object.Y.write(mut m, carried_object, new_y)
 
-    let x = level_object.X.read(mut m, m.cpu.a[1].long())
+    let x = level_object.X.read(mut m, carried_object)
     let placed_x = x.wrapping_sub(CARRIED_OFFSET_LEFT)
-    level_object.X.write(mut m, m.cpu.a[1].long(), placed_x)
-    let y = level_object.Y.read(mut m, m.cpu.a[1].long())
+    level_object.X.write(mut m, carried_object, placed_x)
+    let y = level_object.Y.read(mut m, carried_object)
     let placed_y = y.wrapping_sub(CARRIED_OFFSET_UP)
-    level_object.Y.write(mut m, m.cpu.a[1].long(), placed_y)
-    m.flags_sub(y, CARRIED_OFFSET_UP)
+    level_object.Y.write(mut m, carried_object, placed_y)
 
     m.charge(84 + 70 + 84 + 140 + 140 + 112 + 140 + 112)
-    m.rts()
 }

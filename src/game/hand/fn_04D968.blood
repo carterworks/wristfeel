@@ -1,32 +1,23 @@
 namespace game
 
-pub fn routine_678_state_14_wait_then_play_sound(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_678_state_14_wait_then_play_sound(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x04D968)?
 
-    let object = m.cpu.a[0].long()
     let countdown = timed_object_layout.COUNTDOWN.read(mut m, object)
     let new_countdown = countdown.wrapping_sub(1)
     timed_object_layout.COUNTDOWN.write(mut m, object, new_countdown)
-    m.flags_sub(countdown, 1)
     m.charge(70 + 112)
     if new_countdown.to_i16() >= 0 {
         m.charge(56 + 112)
-        return m.rts()
+        return
     }
-    m.cpu.d[0].set_byte(0x4F)
-    m.flags_move(0x4Fu8)
     m.charge(70 + 56 + 140)
-    m.call(code.SOUND_COMMAND_PUSH, 0x04DB7A)?
-    let object = m.cpu.a[0].long()
+    call.sound_command_push(mut m, 0x4F)?
     let state = level_object.STATE.read(mut m, object)
     level_object.STATE.write(mut m, object, state.wrapping_add(4))
     let random_value = read_word(mut m, RANDOM_VALUE.address)
     let new_random_value = random_value & 3
     let new_random_value_2 = new_random_value.wrapping_add(0x0A)
     timed_object_layout.COUNTDOWN.write(mut m, object, new_random_value_2)
-    m.cpu.d[0].set_word(new_random_value_2)
-    m.flags_add(new_random_value, 0x0A)
-    m.flags_move(new_random_value_2)
     m.charge(112 + 84 + 56 + 56 + 84 + 112)
-    m.rts()
 }

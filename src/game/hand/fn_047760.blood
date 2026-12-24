@@ -1,17 +1,14 @@
 namespace game
 
-pub fn routine_3bc_state_08_knock_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_3bc_state_08_knock_start(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x047760)?
 
-    let object = m.cpu.a[0].long()
     let state = level_object.STATE.read(mut m, object)
     level_object.STATE.write(mut m, object, state.wrapping_add(4))
     object_slot.TILE_BASE.write(mut m, object, 0x6392)
     object_slot.SCRIPT.write(mut m, object, ROUTINE_5C4_SPRITE_SCRIPT)
     object_slot.LAYER.write(mut m, object, 7)
     object_slot.ANIMATION.write(mut m, object, 0)
-    m.flags_add(state, 4)
-    m.flags_move(0u16)
     m.charge(70 + 112 + 112 + 168 + 112 + 112)
     m.sync(0x0477C6)?
     object_slot.TIMER_LIMIT.write(mut m, object, 0)
@@ -21,7 +18,5 @@ pub fn routine_3bc_state_08_knock_start(mut m: Machine) -> Exit needs { Game } f
     object_slot.VELOCITY_Y.write(mut m, object, 0)
     let scene_3_moving_y_fixed_place = SCENE_3_MOVING_Y_FIXED.address + 3
     write_byte(mut m, scene_3_moving_y_fixed_place, 0)
-    m.flags_move(0u8)
     m.charge(112 + 112 + 112 + 112 + 112 + 112 + 112)
-    m.rts()
 }

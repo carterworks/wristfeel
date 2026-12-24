@@ -1,10 +1,8 @@
 namespace game
 
-pub fn level_object_slot_30_slot_04_mark_pair_done(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn level_object_slot_30_slot_04_mark_pair_done(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x05F822)?
 
     object_pair_position_layout.FLAG.write(mut m, OBJECT_PAIR_POSITION.address, 0xFF)
-    m.flags_move(0xFFu8)
     m.charge(70 + 112 + 112)
-    m.rts()
 }

@@ -4,13 +4,12 @@ priv const RISE_STEP_01187E: u32 = 0x10000
 priv const TOP_Y_01187E: u16 = 0x200
 priv const NEXT_STATE_01187E: u16 = 0x14
 
-pub fn scene_3_state_10_moving_y_down(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn scene_3_state_10_moving_y_down(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x01187E)?
 
     let rise = SCENE_3_MOVING_Y_FIXED.read(mut m)
     let raised = rise.wrapping_add(RISE_STEP_01187E)
     SCENE_3_MOVING_Y_FIXED.write(mut m, raised)
-    m.flags_add(rise, RISE_STEP_01187E)
 
     let y = read_word(mut m, SCENE_3_MOVING_Y_FIXED.address)
     m.charge(70 + 224 + 84 + 56 + 84 + 112)
@@ -23,9 +22,5 @@ pub fn scene_3_state_10_moving_y_down(mut m: Machine) -> Exit needs { Game } fai
         m.charge(56 + 56 + 112 + 112)
     }
 
-    m.cpu.d[0].set_word(y)
     write_word(mut m, GAMEPLAY_SHARED_VALUE.address, y)
-    m.flags_move(y)
-
-    m.rts()
 }

@@ -1,22 +1,18 @@
 namespace game
 
-pub fn scene_6_slot_04_rise(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn scene_6_slot_04_rise(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x00A758)?
 
     m.charge(70 + 140)
-    m.call(code.PLAYER_KILL_BELOW_KILL_LINE, 0x00A784)?
+    call.player_kill_below_kill_line(mut m)?
     let kill_line_y = KILL_LINE_Y.read(mut m)
     KILL_LINE_Y.write(mut m, kill_line_y.wrapping_sub(2))
     let kill_line_y_2 = KILL_LINE_Y.read(mut m)
-    m.flags_sub(kill_line_y, 2)
-    m.flags_cmp(kill_line_y_2, 0x0388)
     m.charge(112 + 112)
     if kill_line_y_2.to_i16() > 0x0388 {
         m.charge(70 + 112)
-        return m.rts()
+        return
     }
     KILL_LINE_MOVE_STATE.write(mut m, 8)
-    m.flags_move(8u8)
     m.charge(56 + 112 + 112)
-    m.rts()
 }

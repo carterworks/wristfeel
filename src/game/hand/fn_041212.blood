@@ -6,31 +6,25 @@ priv const PATROL_X_MAX: u16 = 0x180
 priv const START_FRAME_041212: u8 = 1
 priv const SIGNAL_PAIR_START: u16 = 0x0101
 
-pub fn object_become_routine_430(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_become_routine_430(mut m: Machine, object: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x041212)?
 
-    let object = m.cpu.a[0].long()
     object_slot.ROUTINE.write(mut m, object, PATROL_ROUTINE_041212)
     let y = level_object.Y.read(mut m, object)
-    m.cpu.d[0].set_word(y)
     patrol_object.Y_MIN.write(mut m, object, y)
     patrol_object.Y_MAX.write(mut m, object, y)
     patrol_object.X_MIN.write(mut m, object, PATROL_X_MIN)
     patrol_object.X_MAX.write(mut m, object, PATROL_X_MAX)
     object_slot.FRAME.write(mut m, object, START_FRAME_041212)
-    m.flags_move(START_FRAME_041212)
     m.charge(84 + 84 + 84 + 84 + 112 + 112 + 112)
 
     m.sync(0x041234)?
 
-    let object = m.cpu.a[0].long()
-    m.cpu.d[0].set_long(0)
     level_object.TOUCH_FLAGS.write(mut m, object, 0)
     object_slot.STATE.write(mut m, object, 0)
     object_slot.FLAGS.write(mut m, object, 0)
     object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
     object_slot.SIGNAL_FLAGS.write(mut m, object, SIGNAL_PAIR_START)
-    m.flags_move(SIGNAL_PAIR_START)
     m.charge(28 + 84 + 84 + 84 + 84 + 112 + 112)
-    m.rts()
+    0
 }

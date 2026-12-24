@@ -5,37 +5,30 @@ priv const SWEEP_LOW_LIMIT: u16 = 0x90
 priv const SWEEP_HIGH_LIMIT: u16 = 0x150
 priv const DIRECTION_BIT: u8 = 0x01
 
-pub fn effect_x_sweep(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn effect_x_sweep(mut m: Machine) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x011E4A)?
 
     let step = SWEEP_STEP
     let direction = LEVEL_EFFECT_TOGGLE.read(mut m)
-    m.flags_move(direction)
     if direction != 0 {
         step = negated(SWEEP_STEP)
-        m.flags_sub(0u32, SWEEP_STEP)
         m.charge(70 + 84 + 84 + 56 + 42)
     } else {
         m.charge(70 + 84 + 84 + 70)
     }
-    m.cpu.d[3].set_long(step)
 
     m.sync(0x011EB0)?
     let x_fixed = read_long(mut m, EFFECT_X_FIXED.address)
     let moved = x_fixed.wrapping_add(step)
     write_long(mut m, EFFECT_X_FIXED.address, moved)
-    m.flags_add(x_fixed, step)
     let x_high_word = EFFECT_X_FIXED.read(mut m)
-    m.cpu.d[0].set_word(x_high_word)
     write_word(mut m, GAMEPLAY_SHARED_VALUE.address, x_high_word)
     m.charge(168 + 84 + 84 + 56)
 
     let outside = true
-    m.flags_cmp(x_high_word, SWEEP_LOW_LIMIT)
     if x_high_word.to_i16() < SWEEP_LOW_LIMIT.to_i16() {
         m.charge(70)
     } else {
-        m.flags_cmp(x_high_word, SWEEP_HIGH_LIMIT)
         m.charge(56 + 56)
         if x_high_word.to_i16() > SWEEP_HIGH_LIMIT.to_i16() {
             m.charge(70)
@@ -46,10 +39,9 @@ pub fn effect_x_sweep(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
     }
     if outside {
         let toggle = LEVEL_EFFECT_TOGGLE.read(mut m)
-        m.cpu.z.set(toggle & DIRECTION_BIT == 0)
         LEVEL_EFFECT_TOGGLE.write(mut m, toggle ^ DIRECTION_BIT)
         m.charge(140)
     }
     m.charge(112)
-    m.rts()
+    step
 }

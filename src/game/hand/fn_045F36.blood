@@ -1,46 +1,37 @@
 namespace game
 
-pub fn scene_3_effect_step_by_moving_y(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn scene_3_effect_step_by_moving_y(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x045F36)?
 
     let scene_3_moving_y = SCENE_3_MOVING_Y.read(mut m)
-    m.flags_cmp(scene_3_moving_y, 0x0280)
-    m.cpu.d[0].set_word(scene_3_moving_y)
-    m.cpu.a[1].set_long(short_address(EFFECT_STEP_BYTES.address))
     m.charge(70 + 70 + 56 + 84 + 56)
     if scene_3_moving_y.to_i16() > 0x0280 {
         EFFECT_STEP_BYTES.write(mut m, 0)
-        m.flags_move(0u32)
         m.charge(70 + 140 + 112)
-        return m.rts()
+        return
     }
     m.charge(56)
     m.sync(0x046062)?
     m.charge(56)
     if scene_3_moving_y.to_i16() <= 0x0240 {
         EFFECT_STEP_BYTES.write(mut m, 0)
-        m.flags_move(0u32)
         m.charge(70 + 140 + 112)
-        return m.rts()
+        return
     }
     let scene_3_effect_step = SCENE_3_EFFECT_STEP.read(mut m)
-    m.flags_cmp(scene_3_effect_step, 1)
     m.charge(56 + 112)
     if scene_3_effect_step.to_i16() > 1 {
         m.charge(70 + 112)
-        return m.rts()
+        return
     }
     m.charge(56)
     if scene_3_effect_step != 1 {
         EFFECT_STEP_BYTES.write(mut m, 0x0100_0100)
         SCENE_3_EFFECT_STEP.write(mut m, 1)
-        m.flags_move(1u16)
         m.charge(56 + 140 + 112 + 112)
-        return m.rts()
+        return
     }
     effect_step_bytes_layout.PENDING.write(mut m, EFFECT_STEP_BYTES.address, 1)
     SCENE_3_EFFECT_STEP.write(mut m, 2)
-    m.flags_move(2u16)
     m.charge(70 + 112 + 112 + 112)
-    m.rts()
 }

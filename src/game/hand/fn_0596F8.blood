@@ -1,11 +1,9 @@
 namespace game
 
-pub fn level_spawn_state_clear(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn level_spawn_state_clear(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x0596F8)?
 
     LEVEL_SPAWN_STATE.write(mut m, 0)
-    m.flags_move(0u8)
 
     m.charge(112 + 112)
-    m.rts()
 }

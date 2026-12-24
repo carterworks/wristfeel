@@ -1,17 +1,13 @@
 namespace game
 
-pub fn set_object_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn set_object_state(mut m: Machine, state: u8) -> (u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x03604A)?
 
-    let state = m.cpu.d[0].byte()
     let companion = sign_extended(COMPANION_OBJECT.read(mut m))
     write_byte(mut m, object_slot.STATE.of(companion), state)
     let shared_state = state.to_u32() << 16
     COMPANION_SHARED_STATE.write(mut m, shared_state)
 
-    m.cpu.a[5].set_long(companion)
-    m.cpu.d[0].set_long(shared_state)
-    m.flags_move(shared_state)
     m.charge(84 + 84 + 112 + 28 + 112 + 112)
-    m.rts()
+    (shared_state, companion)
 }

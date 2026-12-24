@@ -7,7 +7,7 @@ priv const TOP_VIEW_ROW_SPEED_MASK: u16 = 7
 priv const SCENE_FLAG_BIT_3: u8 = 0x08
 priv const SCENE_FLAG_BIT_4: u8 = 0x10
 
-pub fn scene_3_state_8_moving_y_up(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn scene_3_state_8_moving_y_up(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x011876)?
 
     PAD_OVERRIDE_FLAG.write(mut m, 1)
@@ -15,15 +15,11 @@ pub fn scene_3_state_8_moving_y_up(mut m: Machine) -> Exit needs { Game } fails 
     let moving_y_fixed = SCENE_3_MOVING_Y_FIXED.read(mut m)
     let raised = moving_y_fixed.wrapping_sub(FALL_STEP)
     SCENE_3_MOVING_Y_FIXED.write(mut m, raised)
-    // X is the borrow of subi.l; nothing after it in this function changes X.
-    m.cpu.x.set(moving_y_fixed < FALL_STEP)
 
     let y = read_word(mut m, SCENE_3_MOVING_Y_FIXED.address)
-    m.flags_cmp(y, TOP_Y_011876)
     if y.to_i16() > TOP_Y_011876.to_i16() {
         m.charge(70 + 112 + 112 + 224 + 84 + 56 + 70)
     } else {
-        m.cpu.d[0].set_word(y)
         m.charge(70 + 112 + 112 + 224 + 84 + 56 + 56)
 
         m.sync(0x011936)?
@@ -37,9 +33,6 @@ pub fn scene_3_state_8_moving_y_up(mut m: Machine) -> Exit needs { Game } fails 
         m.charge(56 + 112 + 112 + 140 + 140)
     }
 
-    m.cpu.d[0].set_word(y)
     write_word(mut m, GAMEPLAY_SHARED_VALUE.address, y)
-    m.flags_move(y)
     m.charge(84 + 112)
-    m.rts()
 }

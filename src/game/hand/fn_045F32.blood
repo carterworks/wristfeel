@@ -1,11 +1,9 @@
 namespace game
 
-pub fn gameplay_f_clear_effect_step_bytes(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn gameplay_f_clear_effect_step_bytes(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x045F32)?
 
     EFFECT_STEP_BYTES.write(mut m, 0)
-    m.flags_move(0u32)
 
     m.charge(70 + 168 + 112)
-    m.rts()
 }

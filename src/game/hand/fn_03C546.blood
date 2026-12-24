@@ -1,14 +1,12 @@
 namespace game
 
-pub fn reverse_velocity_x_past_x_limits(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn reverse_velocity_x_past_x_limits(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x03C546)?
 
-    let velocity = object_slot.VELOCITY_X.read(mut m, m.cpu.a[0].long()).to_i16()
+    let velocity = object_slot.VELOCITY_X.read(mut m, object).to_i16()
     let moving_left = velocity < 0
     let limit: u16 = if moving_left { 0x2C0 } else { 0x400 }
-    let x = level_object.X.read(mut m, m.cpu.a[0].long())
-    m.cpu.d[0].set_word(limit)
-    m.flags_cmp(limit, x)
+    let x = level_object.X.read(mut m, object)
 
     m.charge(84 + 56 + 84)
     if moving_left {
@@ -19,12 +17,10 @@ pub fn reverse_velocity_x_past_x_limits(mut m: Machine) -> Exit needs { Game } f
     let past_limit = if moving_left { x.to_i16() < limit.to_i16() } else { x.to_i16() > limit.to_i16() }
     if !past_limit {
         m.charge(56 + 112)
-        return m.rts()
+        return
     }
 
     let reversed = negated(velocity.to_u16())
-    object_slot.VELOCITY_X.write(mut m, m.cpu.a[0].long(), reversed)
-    m.flags_sub(0u16, velocity.to_u16())
+    object_slot.VELOCITY_X.write(mut m, object, reversed)
     m.charge(70 + 112 + 112)
-    m.rts()
 }

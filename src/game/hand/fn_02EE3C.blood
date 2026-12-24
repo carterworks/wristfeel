@@ -4,22 +4,17 @@ priv const MIRROR_BIT_02EE3C: u8 = 0x80
 priv const UNMIRRORED_MASK_02EE3C: u8 = 0x7F
 priv const MIRROR_LIMIT_X: u16 = 0x120
 
-pub fn object_mirror_left_of_screen_x_120(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_mirror_left_of_screen_x_120(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x02EE3C)?
 
-    let object = m.cpu.a[0].long()
     let flags = object_slot.FLAGS.read(mut m, object) & UNMIRRORED_MASK_02EE3C
     object_slot.FLAGS.write(mut m, object, flags)
     let screen_x = object_slot.SCREEN_X.read(mut m, object)
-    m.flags_cmp(screen_x, MIRROR_LIMIT_X)
     if screen_x.to_i16() >= MIRROR_LIMIT_X.to_i16() {
         m.charge(140 + 112 + 70 + 112)
     } else {
         let new_flags = object_slot.FLAGS.read(mut m, object) | MIRROR_BIT_02EE3C
         object_slot.FLAGS.write(mut m, object, new_flags)
-        // The bset tests the bit the bclr above just cleared.
-        m.cpu.z.set(true)
         m.charge(140 + 112 + 56 + 140 + 112)
     }
-    m.rts()
 }

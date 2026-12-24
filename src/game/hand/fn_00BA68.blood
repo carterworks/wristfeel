@@ -1,13 +1,11 @@
 namespace game
 
-pub fn gameplay_a_level_effect_clear(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn gameplay_a_level_effect_clear(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x00BA68)?
 
     LEVEL_EFFECT_STATE.write(mut m, 0)
     LEVEL_EFFECT_Y_VELOCITY.write(mut m, 0)
     LEVEL_EFFECT_COUNTER.write(mut m, 0)
-    m.flags_move(0u16)
 
     m.charge(112 + 112 + 112 + 112)
-    m.rts()
 }

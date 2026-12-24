@@ -2,22 +2,16 @@ namespace game
 
 priv const ROW_STEP_057244: u16 = 0x0400
 
-pub fn level_hud_tile_row_advance_2(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn level_hud_tile_row_advance_2(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x057244)?
 
-    m.cpu.a[1].set_long(short_address(HUD_TILE_COORD.address))
     let row = HUD_TILE_ROW.read(mut m)
     let advanced = row.wrapping_add(ROW_STEP_057244)
-    m.cpu.d[0].set_word(advanced)
-    m.flags_add(row, ROW_STEP_057244)
 
     if advanced.to_i16() < 0 {
         m.charge(56 + 84 + 56 + 70 + 112)
     } else {
         HUD_TILE_ROW.write(mut m, advanced)
-        // move.w sets N, Z, V and C but keeps the X of the addi.w.
-        m.flags_move(advanced)
         m.charge(56 + 84 + 56 + 56 + 84 + 112)
     }
-    m.rts()
 }

@@ -5,43 +5,35 @@ priv const FRAME_PHASE_MASK_045F2E: u16 = 0x03
 priv const UNUSED_PHASE: u16 = 3
 priv const UNUSED_PHASE_REPLACEMENT: u16 = 1
 
-pub fn scene_3_set_effect_step_byte_by_frame(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn scene_3_set_effect_step_byte_by_frame(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x045F2E)?
 
     m.charge(70 + 84)
     let moved_once = SCENE_3_MOVED_ONCE.read(mut m)
-    m.flags_move(moved_once)
     if moved_once == 0 {
         m.charge(70 + 112)
-        return m.rts()
+        return
     }
 
     let moving_y = SCENE_3_MOVING_Y.read(mut m)
-    m.flags_cmp(moving_y, HIGHEST_FLASH_Y)
     m.charge(56 + 112)
     if moving_y.to_i16() > HIGHEST_FLASH_Y.to_i16() {
         m.charge(70 + 112)
-        return m.rts()
+        return
     }
 
     let phase = FRAME_COUNTER.read(mut m) & FRAME_PHASE_MASK_045F2E
-    m.flags_cmp(phase, UNUSED_PHASE)
     m.charge(56 + 84 + 56 + 56)
     if phase == UNUSED_PHASE {
         phase = UNUSED_PHASE_REPLACEMENT
-        m.flags_move(phase)
         m.charge(56 + 56)
     } else {
         m.charge(70)
     }
-    m.cpu.d[0].set_word(phase)
 
     m.sync(0x045FE4)?
     let step_bytes = short_address(EFFECT_STEP_BYTES.address)
-    m.cpu.a[1].set_long(step_bytes)
     write_long(mut m, step_bytes, 0)
     write_byte(mut m, step_bytes.wrapping_add(phase.to_u32()), 1)
-    m.flags_move(1u8)
     m.charge(56 + 140 + 126 + 112)
-    m.rts()
 }

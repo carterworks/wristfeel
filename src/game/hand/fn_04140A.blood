@@ -4,26 +4,20 @@ priv const SMALLEST_RADIUS: u16 = 0x10
 priv const RADIUS_PER_ENTRY_SHIFT: u16 = 2
 priv const PAN_TARGET_MIDDLE_X: i16 = 0x100
 
-pub fn orbit_set_pan_speed_from_radius(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn orbit_set_pan_speed_from_radius(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x04140A)?
 
     let entry = ORBIT_RADIUS.read(mut m).wrapping_sub(SMALLEST_RADIUS) >> RADIUS_PER_ENTRY_SHIFT
     let entry_offset = entry * 2
     let speed = read_word(mut m, ORBIT_PAN_SPEED_TABLE + entry_offset.to_u32())
-    // X comes from add.w d0,d0 on a value lsr.w has already halved, so it never carries.
-    m.cpu.x.set(false)
     m.charge(84 + 56 + 70 + 28 + 98 + 140 + 112 + 112)
 
     if LEVEL_PAN_TARGET_X.read(mut m).to_i16() < PAN_TARGET_MIDDLE_X {
         speed = negated(speed)
-        m.cpu.x.set(speed != 0)
         m.charge(56 + 28)
     } else {
         m.charge(70)
     }
 
-    m.cpu.d[0].set_word(speed)
     LEVEL_PAN_SPEED.write(mut m, speed)
-    m.flags_move(speed)
-    m.rts()
 }

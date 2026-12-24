@@ -1,18 +1,14 @@
 namespace game
 
-pub fn side_parts_set_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn side_parts_set_state(mut m: Machine, state: u8) -> (u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x02EE52)?
 
-    let state = m.cpu.d[0].byte()
     let right_part = sign_extended(SIDE_PART_RIGHT_OBJECT.read(mut m))
     write_byte(mut m, object_slot.STATE.of(right_part), state)
     // Read only now: the store above may itself land on the left pointer.
     let left_part = sign_extended(SIDE_PART_LEFT_OBJECT.read(mut m))
     write_byte(mut m, object_slot.STATE.of(left_part), state)
-    m.cpu.a[4].set_long(right_part)
-    m.cpu.a[5].set_long(left_part)
-    m.flags_move(state)
 
     m.charge(84 + 84 + 84 + 84 + 112)
-    m.rts()
+    (right_part, left_part)
 }

@@ -2,24 +2,19 @@ namespace game
 
 priv const STOPPED_STATE: u8 = 8
 
-pub fn chain_object_stop_when_next_inactive(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn chain_object_stop_when_next_inactive(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x034802)?
 
-    let object = m.cpu.a[0].long()
     let next = sign_extended(object_slot.NEXT.read(mut m, object))
     let next_active = read_byte(mut m, chain_object_layout.ACTIVE.of(next))
-    m.cpu.a[1].set_long(next)
 
     if next_active != 0 {
-        m.flags_move(next_active)
         m.charge(70 + 84 + 84 + 70 + 112)
-        return m.rts()
+        return
     }
 
     chain_object_layout.ACTIVE.write(mut m, object, 0)
     level_object.STATE.write(mut m, object, STOPPED_STATE)
-    m.flags_move(STOPPED_STATE)
 
     m.charge(70 + 84 + 84 + 56 + 112 + 112 + 112)
-    m.rts()
 }

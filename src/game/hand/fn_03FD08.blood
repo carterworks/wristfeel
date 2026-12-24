@@ -3,26 +3,22 @@ namespace game
 priv const BOB_PHASE_MASK_03FD08: u16 = 0x3F
 priv const PHASES_PER_ENTRY_SHIFT_03FD08: u16 = 2
 
-pub fn object_03f0_bob_at_fixed_position(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_03f0_bob_at_fixed_position(mut m: Machine, object: u32) -> (u32, u16) needs { Game } fails { Dropped } {
     m.sync(0x03FD08)?
 
     let phase = OBJECT_03F0_BOB_PHASE.read(mut m).wrapping_add(1) & BOB_PHASE_MASK_03FD08
     OBJECT_03F0_BOB_PHASE.write(mut m, phase)
 
     let entry = phase >> PHASES_PER_ENTRY_SHIFT_03FD08
-    m.cpu.d[1].set_word(entry)
     let dy = read_byte(mut m, OBJECT_03F0_BOB_DY_TABLE + entry.to_u32()).to_i8().to_u16()
 
     let base_y = read_word(mut m, OBJECT_03F0_Y_FIXED.address)
     let y = dy.wrapping_add(base_y)
-    m.flags_add(dy, base_y)
-    level_object.Y.write(mut m, m.cpu.a[0].long(), y)
+    level_object.Y.write(mut m, object, y)
 
     let x = read_word(mut m, OBJECT_03F0_X_FIXED.address)
-    m.cpu.d[0].set_long(x.to_u32())
-    level_object.X.write(mut m, m.cpu.a[0].long(), x)
-    m.flags_move(x)
+    level_object.X.write(mut m, object, x)
 
     m.charge(112 + 140 + 84 + 42 + 28 + 28 + 98 + 28 + 84 + 84 + 84 + 84 + 112)
-    m.rts()
+    (x.to_u32(), entry)
 }

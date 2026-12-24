@@ -6,20 +6,15 @@ priv const BOB_DOWN: u16 = 0x0100
 priv const BOB_UP: u16 = 0xFF00
 priv const BOB_FRAME_BIT: u8 = 0x10
 
-pub fn state_timer_object_patrol_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn state_timer_object_patrol_step(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x023862)?
 
-    let object = m.cpu.a[0].long()
     let x = level_object.X.read(mut m, object)
-    m.cpu.d[1].set_word(x)
     let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
-    m.cpu.d[0].set_word(velocity_x)
-    m.flags_move(velocity_x)
     m.charge(84 + 84)
     let turn_right: bool = false
     if velocity_x.to_i16() < 0 {
         let left_x = state_timer_object.LEFT_X.read(mut m, object)
-        m.flags_cmp(x, left_x)
         turn_right = x.to_i16() <= left_x.to_i16()
         m.charge(70 + 84)
         if turn_right {
@@ -29,7 +24,6 @@ pub fn state_timer_object_patrol_step(mut m: Machine) -> Exit needs { Game } fai
         }
     } else {
         let right_x = state_timer_object.RIGHT_X.read(mut m, object)
-        m.flags_cmp(x, right_x)
         turn_right = x.to_i16() < right_x.to_i16()
         m.charge(56 + 84)
         if turn_right {
@@ -44,7 +38,6 @@ pub fn state_timer_object_patrol_step(mut m: Machine) -> Exit needs { Game } fai
     let bob_down = frames_low & BOB_FRAME_BIT != 0
     let velocity_y = if bob_down { BOB_DOWN } else { BOB_UP }
     object_slot.VELOCITY_Y.write(mut m, object, velocity_y)
-    m.flags_move(velocity_y)
     m.charge(112)
     if bob_down {
         m.charge(56 + 112 + 70)
@@ -52,5 +45,4 @@ pub fn state_timer_object_patrol_step(mut m: Machine) -> Exit needs { Game } fai
         m.charge(70 + 112)
     }
     m.charge(112)
-    m.rts()
 }

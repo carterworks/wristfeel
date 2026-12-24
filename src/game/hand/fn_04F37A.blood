@@ -1,28 +1,25 @@
 namespace game
 
-pub fn tile_anim_update_step_boss_palette_frame_step_controller_step_0c_fade_palette_line3(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn tile_anim_update_step_boss_palette_frame_step_controller_step_0c_fade_palette_line3(mut m: Machine)
+    needs { Game } fails { Dropped } {
     m.sync(0x04F37A)?
 
     let scene_3_effect_step = SCENE_3_EFFECT_STEP.read(mut m)
-    m.flags_move(scene_3_effect_step)
     m.charge(70 + 84)
     if scene_3_effect_step != 0 {
         m.charge(70 + 112)
-        return m.rts()
+        return
     }
     m.charge(56 + 126)
-    m.call(code.PALETTE_LINE3_COLOUR_12_15_LOAD, 0x04F436)?
+    call.palette_line3_colour_12_15_load(mut m)?
     let palette_step = effect_step_bytes_layout.PALETTE_STEP.read(mut m, EFFECT_STEP_BYTES.address)
     m.charge(112)
     if palette_step == 1 {
         let frame_step_controller_step = FRAME_STEP_CONTROLLER_STEP.read(mut m)
         FRAME_STEP_CONTROLLER_STEP.write(mut m, frame_step_controller_step.wrapping_add(4))
-        m.flags_add(frame_step_controller_step, 4)
         m.charge(56 + 112 + 112)
-        return m.rts()
+        return
     }
     FRAME_STEP_CONTROLLER_STEP.write(mut m, 4)
-    m.flags_move(4u8)
     m.charge(70 + 112 + 112)
-    m.rts()
 }

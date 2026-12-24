@@ -3,19 +3,15 @@ namespace game
 priv const PULL_SHIFT: i16 = 8
 priv const BRAKE_SHIFT: u8 = 2
 
-pub fn spring_velocity_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn spring_velocity_step(mut m: Machine, position: u16, velocity: u16, target: u16)
+    -> (u16, u32) needs { Game } fails { Dropped } {
     m.sync(0x03A20C)?
 
-    let target = m.cpu.d[4].word()
-    let position = m.cpu.d[2].word()
-    let velocity = m.cpu.d[3].word()
     let gap = target.wrapping_sub(position)
 
     if gap == 0 {
-        m.cpu.d[6].set_long(0)
-        m.flags_sub(target, position)
         m.charge(28 + 28 + 28 + 70 + 112)
-        return m.rts()
+        return (velocity, 0)
     }
 
     let step = negated((gap.to_i16() >> PULL_SHIFT).to_u16())
@@ -30,11 +26,6 @@ pub fn spring_velocity_step(mut m: Machine) -> Exit needs { Game } fails { Dropp
     }
     let moved = velocity.wrapping_add(step)
 
-    m.cpu.d[6].set_long(step.to_u32())
-    m.cpu.d[0].set_word(sign_test)
-    m.cpu.d[3].set_word(moved)
-    m.flags_add(velocity, step)
-
     m.charge(28 + 112)
-    m.rts()
+    (moved, step.to_u32())
 }

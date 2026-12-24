@@ -8,12 +8,11 @@ priv const WRAP_SPAN: i16 = 0x190
 priv const HIDE_LEFT_LIMIT: i16 = -0x20
 priv const HIDE_RIGHT_LIMIT: u16 = 0x160
 
-pub fn level_object_slot_46_child_wrap_or_hide_x(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn level_object_slot_46_child_wrap_or_hide_x(mut m: Machine, object: u32)
+    -> (u16, u32) needs { Game } fails { Dropped } {
     m.sync(0x05DBC2)?
 
-    let object = m.cpu.a[0].long()
     let parent = sign_extended(object_slot.SPRITE_RECORD.read(mut m, object))
-    m.cpu.a[2].set_long(parent)
     let mode = level_object_slot_46_object.CHILD_MODE_BITS.read(mut m, parent)
     m.charge(84 + 112)
 
@@ -26,7 +25,6 @@ pub fn level_object_slot_46_child_wrap_or_hide_x(mut m: Machine) -> Exit needs {
             m.charge(70)
         } else {
             let wrapped = x.wrapping_add(WRAP_SPAN)
-            m.cpu.x.set((x.to_u16().to_i32() + WRAP_SPAN.to_i32()) >> 16 != 0)
             x = wrapped
             m.charge(56 + 56)
         }
@@ -34,24 +32,20 @@ pub fn level_object_slot_46_child_wrap_or_hide_x(mut m: Machine) -> Exit needs {
         if x < WRAP_RIGHT_LIMIT {
             m.charge(70)
         } else {
-            m.cpu.x.set(x.to_u16() < WRAP_SPAN.to_u16())
             x = x.wrapping_sub(WRAP_SPAN)
             m.charge(56 + 56)
         }
-        m.cpu.d[1].set_word(x.to_u16())
+        let value = x.to_u16()
         level_object.X.write(mut m, object, x.to_u16())
-        m.flags_move(x.to_u16())
         m.charge(84 + 112)
-        return m.rts()
+        return (value, parent)
     }
 
-    m.cpu.z.set(true)
     m.charge(70)
     m.sync(0x05DBF4)?
     let flags = object_slot.FLAGS.read(mut m, object) & ~HIDDEN
     object_slot.FLAGS.write(mut m, object, flags)
     let x = level_object.X.read(mut m, object)
-    m.cpu.d[1].set_word(x)
     m.charge(140 + 84 + 56)
     let hide_left = x.to_i16() <= HIDE_LEFT_LIMIT
     if hide_left {
@@ -69,11 +63,6 @@ pub fn level_object_slot_46_child_wrap_or_hide_x(mut m: Machine) -> Exit needs {
     if hide_left || hide_right {
         object_slot.FLAGS.write(mut m, object, flags | HIDDEN)
     }
-    m.flags_cmp(x, HIDE_RIGHT_LIMIT)
-    if hide_right {
-        // Z is the bit test of the last bset, which sees the bit the first bset may have set.
-        m.cpu.z.set(!hide_left)
-    }
     m.charge(112)
-    m.rts()
+    (x, parent)
 }

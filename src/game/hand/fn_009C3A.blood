@@ -1,6 +1,6 @@
 namespace game
 
-pub fn hud_text_reserve_vram(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn hud_text_reserve_vram(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x009C3A)?
 
     let hud_vram_offset = HUD_VRAM_OFFSET.read(mut m)
@@ -8,8 +8,5 @@ pub fn hud_text_reserve_vram(mut m: Machine) -> Exit needs { Game } fails { Drop
     HUD_TEXT_SCENE_STATE_A.write(mut m, 0)
     HUD_TEXT_SCENE_STATE_B.write(mut m, 0)
     HUD_TEXT_SCENE_STATE_C.write(mut m, 0)
-    m.flags_add(hud_vram_offset, 0x80)
-    m.flags_move(0u8)
     m.charge(140 + 112 + 112 + 112 + 112)
-    m.rts()
 }

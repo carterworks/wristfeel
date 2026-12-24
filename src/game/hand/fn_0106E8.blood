@@ -3,10 +3,9 @@ namespace game
 priv const STATE_STEP_0106E8: u8 = 4
 priv const NEXT_FRAME_0106E8: u8 = 3
 
-pub fn object_advance_state_halving_velocity_x(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_advance_state_halving_velocity_x(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x0106E8)?
 
-    let object = m.cpu.a[0].long()
     let state = level_object.STATE.read(mut m, object).wrapping_add(STATE_STEP_0106E8)
     level_object.STATE.write(mut m, object, state)
     object_slot.FRAME.write(mut m, object, NEXT_FRAME_0106E8)
@@ -15,11 +14,5 @@ pub fn object_advance_state_halving_velocity_x(mut m: Machine) -> Exit needs { G
     let halved = (velocity.to_i16() >> 1).to_u16()
     object_slot.VELOCITY_X.write(mut m, object, halved)
 
-    m.cpu.d[0].set_word(halved)
-    m.flags_move(halved)
-    // X keeps the bit the halving shifted out: the store after it leaves X alone.
-    m.cpu.x.set(velocity & 1 != 0)
-
     m.charge(70 + 112 + 112 + 84 + 42 + 14 + 84 + 112)
-    m.rts()
 }

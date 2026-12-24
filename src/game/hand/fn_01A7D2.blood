@@ -4,36 +4,26 @@ priv const FAST_SPEED: u16 = 0x200
 priv const SLOW_DECAY: u16 = 8
 priv const FAST_DECAY: u16 = 0x28
 
-pub fn object_decay_velocity_x(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_decay_velocity_x(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x01A7D2)?
 
-    let field = object_slot.VELOCITY_X.of(m.cpu.a[0].long())
+    let field = object_slot.VELOCITY_X.of(object)
     let velocity = read_word(mut m, field)
-    m.cpu.d[0].set_word(velocity)
     if velocity == 0 {
-        m.flags_move(0u16)
         m.charge(84 + 70 + 112)
-        return m.rts()
+        return
     }
 
     let moving_left = velocity & 0x8000 != 0
     let speed = if moving_left { negated(velocity) } else { velocity }
     let fast = speed > FAST_SPEED
     let decay = if fast { FAST_DECAY } else { SLOW_DECAY }
-    m.cpu.d[0].set_word(speed)
-    m.cpu.d[1].set_long(decay.to_u32())
 
     let decayed = if moving_left { velocity.wrapping_add(decay) } else { velocity.wrapping_sub(decay) }
-    if moving_left {
-        m.flags_add(velocity, decay)
-    } else {
-        m.flags_sub(velocity, decay)
-    }
 
     let overshot = (decayed & 0x8000 != 0) != moving_left
     if overshot {
         decayed = 0
-        m.flags_move(0u16)
     }
     write_word(mut m, field, decayed)
 
@@ -60,5 +50,4 @@ pub fn object_decay_velocity_x(mut m: Machine) -> Exit needs { Game } fails { Dr
     } else {
         m.charge(56 + 70 + 112 + 112)
     }
-    m.rts()
 }

@@ -1,14 +1,12 @@
 namespace game
 
-pub fn gameplay_a_level_effect_update_level_effect_state_08_play_sound(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn gameplay_a_level_effect_update_level_effect_state_08_play_sound(mut m: Machine)
+    needs { Game } fails { Dropped } {
     m.sync(0x00BC1A)?
 
     m.charge(126)
-    m.call(code.LEVEL_SCROLL_EFFECT_NO_OP, 0x00BC1E)?
-    m.cpu.d[0].set_byte(0x4D)
-    m.flags_move(0x4Du8)
+    call.level_scroll_effect_no_op(mut m)?
     m.charge(56 + 140)
-    m.call(code.SOUND_COMMAND_PUSH, 0x00BC28)?
+    call.sound_command_push(mut m, 0x4D)?
     m.charge(112)
-    m.rts()
 }

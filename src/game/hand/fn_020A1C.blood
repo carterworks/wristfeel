@@ -2,18 +2,15 @@ namespace game
 
 priv const SCRIPT_020A1C: u32 = 0x1FAE82
 
-pub fn routine_78_state_00_init_with_partner(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_78_state_00_init_with_partner(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x020A1C)?
 
     m.charge(70 + 126)
-    m.call(code.ROUTINE_34_INIT_OBJECT, 0x020A58)?
-    let object = m.cpu.a[0].long()
+    call.routine_34_init_object(mut m, object)?
     object_slot.ANIMATION.write(mut m, object, 2)
     level_object.SUBPHASE.write(mut m, object, 0)
     let flags = object_slot.FLAGS.read(mut m, object)
     object_slot.FLAGS.write(mut m, object, flags | 0x10)
-    m.flags_move(0u8)
-    m.cpu.z.set(flags & 0x10 == 0)
     m.charge(112 + 112 + 140 + 70)
     m.sync(0x020A6E)?
     let next = object_slot.NEXT.read(mut m, object)
@@ -22,8 +19,5 @@ pub fn routine_78_state_00_init_with_partner(mut m: Machine) -> Exit needs { Gam
     object_slot.FRAME.write(mut m, at_a1, 0)
     object_slot.SCRIPT.write(mut m, at_a1, SCRIPT_020A1C)
     object_slot.TILE_BASE.write(mut m, at_a1, 0x410F)
-    m.cpu.a[1].set_long(at_a1)
-    m.flags_move(0x410Fu16)
     m.charge(84 + 112 + 112 + 168 + 112 + 112)
-    m.rts()
 }

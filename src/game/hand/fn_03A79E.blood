@@ -3,17 +3,14 @@ namespace game
 priv const REQUIRED_SCRIPT_STEP_03A79E: u8 = 1
 priv const ENTERED_STATE_03A79E: u8 = 2
 
-pub fn level_object_enter_state_2_after_script_step_1(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn level_object_enter_state_2_after_script_step_1(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x03A79E)?
 
     let script_step = LEVEL_SCRIPT_STEP.read(mut m)
     if script_step.to_i8() < REQUIRED_SCRIPT_STEP_03A79E.to_i8() {
-        m.flags_cmp(script_step, REQUIRED_SCRIPT_STEP_03A79E)
         m.charge(70 + 112 + 70 + 112)
     } else {
-        level_object.STATE.write(mut m, m.cpu.a[0].long(), ENTERED_STATE_03A79E)
-        m.flags_move(ENTERED_STATE_03A79E)
+        level_object.STATE.write(mut m, object, ENTERED_STATE_03A79E)
         m.charge(70 + 112 + 56 + 112 + 112)
     }
-    m.rts()
 }

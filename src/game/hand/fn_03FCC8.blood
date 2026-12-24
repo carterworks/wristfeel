@@ -1,10 +1,9 @@
 namespace game
 
-pub fn object_03f0_clamp_x(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_03f0_clamp_x(mut m: Machine, object: u32) -> u16 needs { Game } fails { Dropped } {
     m.sync(0x03FCC8)?
 
     let x = read_word(mut m, OBJECT_03F0_X_FIXED.address)
-    m.cpu.d[1].set_word(x)
 
     let bound: u16 = 0x180
     m.charge(84 + 56 + 28)
@@ -14,19 +13,15 @@ pub fn object_03f0_clamp_x(mut m: Machine) -> Exit needs { Game } fails { Droppe
         bound = 0x80
         m.charge(56 + 56 + 28)
         if bound.to_i16() <= x.to_i16() {
-            m.cpu.d[0].set_word(bound)
-            m.flags_cmp(bound, x)
             m.charge(56 + 112)
-            return m.rts()
+            return x
         }
         m.charge(70)
     }
 
-    m.cpu.d[0].set_word(bound)
     write_word(mut m, OBJECT_03F0_X_FIXED.address, bound)
-    level_object.X.write(mut m, m.cpu.a[0].long(), bound)
-    object_slot.VELOCITY_X.write(mut m, m.cpu.a[0].long(), 0)
-    m.flags_move(0u16)
+    level_object.X.write(mut m, object, bound)
+    object_slot.VELOCITY_X.write(mut m, object, 0)
     m.charge(84 + 84 + 112 + 112)
-    m.rts()
+    x
 }

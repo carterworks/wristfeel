@@ -3,16 +3,12 @@ namespace game
 priv const PRIORITY_LINE: u16 = 0xA8
 priv const LOW_PRIORITY_FLAG: u8 = 0x10
 
-pub fn object_slot_set_priority_by_y(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_slot_set_priority_by_y(mut m: Machine, object: u32) -> u16 needs { Game } fails { Dropped } {
     m.sync(0x012BB6)?
 
-    let object = m.cpu.a[1].long()
     let y = level_object.Y.read(mut m, object)
-    m.cpu.d[2].set_word(y)
-    m.flags_cmp(y, PRIORITY_LINE)
 
     let flags = object_slot.FLAGS.read(mut m, object)
-    m.cpu.z.set(flags & LOW_PRIORITY_FLAG == 0)
     if y.to_i16() > PRIORITY_LINE.to_i16() {
         object_slot.FLAGS.write(mut m, object, flags | LOW_PRIORITY_FLAG)
         m.charge(84 + 56 + 56 + 140 + 112)
@@ -20,5 +16,5 @@ pub fn object_slot_set_priority_by_y(mut m: Machine) -> Exit needs { Game } fail
         object_slot.FLAGS.write(mut m, object, flags & ~LOW_PRIORITY_FLAG)
         m.charge(84 + 56 + 70 + 140 + 112)
     }
-    m.rts()
+    y
 }

@@ -1,9 +1,8 @@
 namespace game
 
-pub fn level_object_place_at_source_offsets(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn level_object_place_at_source_offsets(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x05E970)?
 
-    let object = m.cpu.a[0].long()
     let source = sign_extended(LEVEL_SCENE_OFFSET_SOURCE_OBJECT.read(mut m))
     let x = offset_source_object.OFFSET_X.read(mut m, source).to_i8().to_u16()
     write_word(mut m, object_slot.POSITION_X.of(object), x)
@@ -11,9 +10,5 @@ pub fn level_object_place_at_source_offsets(mut m: Machine) -> Exit needs { Game
     let y = offset_source_object.OFFSET_Y.read(mut m, source).to_i8().to_u16()
     write_word(mut m, object_slot.POSITION_Y.of(object), y)
 
-    m.cpu.a[1].set_long(source)
-    m.cpu.d[0].set_word(y)
-    m.flags_move(y)
     m.charge(84 + 84 + 28 + 84 + 84 + 28 + 84 + 112)
-    m.rts()
 }

@@ -1,18 +1,14 @@
 namespace game
 
-pub fn routine_2e4_slot_14_turn_last(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_2e4_slot_14_turn_last(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x03769A)?
 
-    let object = m.cpu.a[0].long()
     let flags = object_slot.FLAGS.read(mut m, object)
-    m.cpu.z.set(flags & 4 == 0)
     m.charge(70 + 112)
     if flags & 4 == 0 {
         m.charge(70 + 112)
-        return m.rts()
+        return
     }
     level_object.STATE.write(mut m, object, 4)
-    m.flags_move(4u8)
     m.charge(56 + 112 + 112)
-    m.rts()
 }

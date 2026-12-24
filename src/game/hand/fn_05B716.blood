@@ -2,26 +2,21 @@ namespace game
 
 priv const NEXT_STATE_STEP_05B716: u8 = 4
 
-pub fn spawner_object_wait_trigger(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn spawner_object_wait_trigger(mut m: Machine, object: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x05B716)?
 
-    let object = m.cpu.a[0].long()
     let trigger_pointer = sign_extended(spawner_object.TRIGGER_POINTER.read(mut m, object))
-    m.cpu.a[2].set_long(trigger_pointer)
-    let trigger = read_byte(mut m, m.cpu.a[2].long())
+    let trigger = read_byte(mut m, trigger_pointer)
     if trigger == 0 {
-        m.flags_move(trigger)
         m.charge(70 + 84 + 56 + 56 + 112)
-        return m.rts()
+        return trigger_pointer
     }
 
     let state = level_object.STATE.read(mut m, object)
     let next_state = state.wrapping_add(NEXT_STATE_STEP_05B716)
     level_object.STATE.write(mut m, object, next_state)
-    m.flags_add(state, NEXT_STATE_STEP_05B716)
     spawner_object.SPAWN_COUNT.write(mut m, object, 0)
     spawner_object.SPAWN_DELAY.write(mut m, object, 0)
-    m.flags_move(0u16)
     m.charge(70 + 84 + 56 + 70 + 112 + 112 + 112 + 112)
-    m.rts()
+    trigger_pointer
 }

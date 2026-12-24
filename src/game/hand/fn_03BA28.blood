@@ -2,10 +2,9 @@ namespace game
 
 priv const MIRRORED_BIT_03BA28: u8 = 0x80
 
-pub fn linked_part_apply_offset(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn linked_part_apply_offset(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x03BA28)?
 
-    let object = m.cpu.a[0].long()
     let offset_x = LINKED_PART_OFFSET_X.read(mut m)
     m.charge(84 + 112)
     if object_slot.FLAGS.read(mut m, object) & MIRRORED_BIT_03BA28 != 0 {
@@ -23,8 +22,5 @@ pub fn linked_part_apply_offset(mut m: Machine) -> Exit needs { Game } fails { D
     let moved_y = y.wrapping_add(offset_y)
     write_word(mut m, object_slot.POSITION_Y.of(object), moved_y)
 
-    m.cpu.d[0].set_word(offset_y)
-    m.flags_add(y, offset_y)
     m.charge(112 + 84 + 112 + 112)
-    m.rts()
 }

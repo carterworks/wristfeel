@@ -2,14 +2,11 @@ namespace game
 
 priv const SECTOR_SHIFT: u8 = 5
 
-pub fn object_hotspot_from_angle(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_hotspot_from_angle(mut m: Machine, object: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x01A886)?
 
-    let object = m.cpu.a[0].long()
-    m.cpu.a[2].set_long(ANGLE_HOTSPOT_OFFSET_TABLE)
     let angle = rotating_object.ANGLE.read(mut m, object)
     let row_offset = ((angle >> SECTOR_SHIFT) * 2).to_u32()
-    m.cpu.d[0].set_long(row_offset)
 
     let row = ANGLE_HOTSPOT_OFFSET_TABLE + row_offset
     let dx = angle_offset_row.DX.read(mut m, row).to_i8().to_u16()
@@ -18,14 +15,9 @@ pub fn object_hotspot_from_angle(mut m: Machine) -> Exit needs { Game } fails { 
     let hotspot_x = dx.wrapping_add(x)
     let y = level_object.Y.read(mut m, object)
     let hotspot_y = dy.wrapping_add(y)
-    m.cpu.d[1].set_word(hotspot_x)
-    m.cpu.d[2].set_word(hotspot_y)
-    // X is the carry out of the last add.w, the y one.
-    m.cpu.x.set((dy.to_u32() + y.to_u32()) >> 16 != 0)
 
     OBJECT_HOTSPOT_X.write(mut m, hotspot_x)
     OBJECT_HOTSPOT_Y.write(mut m, hotspot_y)
-    m.flags_move(hotspot_y)
     m.charge(84 + 28 + 84 + 112 + 28 + 98 + 98 + 28 + 28 + 84 + 84 + 112 + 112 + 112)
-    m.rts()
+    ANGLE_HOTSPOT_OFFSET_TABLE
 }

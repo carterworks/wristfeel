@@ -1,17 +1,14 @@
 namespace game
 
-pub fn object_y_compare_shared_value(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_y_compare_shared_value(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x01A0E8)?
 
-    let y = read_word(mut m, object_slot.POSITION_Y.of(m.cpu.a[0].long()))
+    let y = read_word(mut m, object_slot.POSITION_Y.of(object))
     let shared = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
-    m.cpu.d[0].set_word(y)
-    m.flags_cmp(y, shared)
 
     // The bls lands on the rts either way; only its not-taken time differs.
     m.charge(84 + 84 + 70 + 112)
     if y > shared {
         m.charge(14)
     }
-    m.rts()
 }
