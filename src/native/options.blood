@@ -11,6 +11,7 @@ pub struct Options {
     frame_every: u32 = 0
     scale: i32 = 3
     keeps_keyboard: bool = false
+    ignores_stack_leftovers: bool = false
 }
 
 pub struct BadOption { problem: str }
@@ -20,6 +21,8 @@ priv const USAGE: str = """
       --rom FILE          cartridge image (default: ristar/ristar.md in the folder for your data)
       --movie FILE        input movie
       --out DIR           write per-frame hashes, frames and states
+      --ignore-stack-leftovers
+                          hash RAM without the ${platform.hashes.LEFTOVERS} bytes below the stack pointer
       --frames N          stop after N frames (0 = unlimited)
       --frame-every K     write every K-th frame as a PPM
       --scale N           window scale (default 3)
@@ -45,6 +48,10 @@ pub fn parse_options(arguments: Vec<str>, is_interactive: bool) -> Options fails
                 fail BadOption { problem: "$name is for the binary with a window (build/ristar)" }
             }
             options.keeps_keyboard = true
+            continue
+        }
+        if name == "--ignore-stack-leftovers" {
+            options.ignores_stack_leftovers = true
             continue
         }
         if !takes_value(name) { fail BadOption { problem: "unknown option $name" } }

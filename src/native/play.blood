@@ -55,7 +55,7 @@ priv fn start(mut m: game.Machine, options: Options)
         program.movie = .Some(platform.Movie.parse(movie))
     }
     if options.out is .Some(directory) {
-        program.log = .Some(FrameLog.create(directory, options.frame_every) catch {
+        program.log = .Some(FrameLog.create(directory, options.frame_every, options.ignores_stack_leftovers) catch {
             _ => fail StartFailed { problem: "cannot write run directory $directory" }
         })
     }

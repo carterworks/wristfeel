@@ -1,5 +1,6 @@
 /// Replays the movies: the exact build must match tests/movies.sha256, and the hand-written functions must
-/// match the original code, in picture, memory, registers and sound of every frame.
+/// match the original code, in picture, memory, registers and sound of every frame. What is left just below the stack
+/// pointer counts only for the exact build: hand-written functions that take values push less.
 namespace dev.movies
 
 const GOLDEN: str = "tests/movies.sha256"
@@ -75,6 +76,7 @@ priv fn replay(task: Task) -> Replay needs { std.sys.Fs, std.sys.Process } fails
         "--rom", resolve("rom/ristar.md")?, "--movie", task.movie.path.clone(), "--frames", "${task.movie.frames}",
         "--out", out.clone(), "--wav", wav.clone(),
     ]
+    if binary != EXACT { command.args.push("--ignore-stack-leftovers") }
     let result = std.sys.Process.run_status(command) catch { error => fail dev.system.failed(error) }
     if !(result.status is .Code(0)) {
         fail dev.Failure { message: "$binary: ${result.status}: ${result.stderr}" }

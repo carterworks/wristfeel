@@ -2,6 +2,8 @@
 namespace platform.hashes
 
 priv const POLYNOMIAL: u32 = 0xEDB8_8320
+/// How far below the stack pointer something may be left that a call or an interrupt put there.
+pub const LEFTOVERS: u32 = 256
 
 /// Eight bytes at a time: checksums are a third of a replay's time otherwise.
 @repr(C)
@@ -83,13 +85,33 @@ priv fn push_sum(mut line: str, sum: u32) {
     }
 }
 
-pub fn line(m: game.Machine) -> str {
+pub fn line(m: game.Machine) -> str { line_with(m, m.ram) }
+
+/// The hand-written functions that take values do not push what the original does, and nothing reads that once it is
+/// popped.
+pub fn line_without_leftovers(m: game.Machine) -> str {
+    line_with(m, without_leftovers(m.ram, m.cpu.a[7].long()))
+}
+
+priv fn without_leftovers(ram: [u8; 0x1_0000], stack_pointer: u32) -> [u8; 0x1_0000] {
+    let kept = ram
+    for below in 1u32..LEFTOVERS + 1 { kept[stack_pointer.wrapping_sub(below) & 0xFFFF] = 0 }
+    kept
+}
+
+priv fn line_with(m: game.Machine, ram: [u8; 0x1_0000]) -> str {
     let line = "${m.frames_done}"
     push_sum(mut line, of_pixels(m.checksums, m.vdp.picture))
-    push_sum(mut line, of_bytes(m.checksums, m.ram))
+    push_sum(mut line, of_bytes(m.checksums, ram))
     push_sum(mut line, of_bytes(m.checksums, m.vdp.picture.vram))
     push_sum(mut line, of_words(m.checksums, m.vdp.picture.cram))
     push_sum(mut line, of_words(m.checksums, m.vdp.picture.vsram))
     push_sum(mut line, of_bytes(m.checksums, m.vdp.picture.registers))
     line
+}
+
+test "only what is just below the stack pointer is left out" {
+    let ram = [1u8; 0x1_0000]
+    let kept = without_leftovers(ram, 0xFFFF_FDFC)
+    for place in 0u32..0x1_0000 { assert kept[place] == (if place >= 0xFCFC && place < 0xFDFC { 0u8 } else { 1u8 }) }
 }
