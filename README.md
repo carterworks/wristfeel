@@ -17,7 +17,7 @@ runs that. The ROM is never uploaded, and nothing in this repository or on the p
 - **Validation.** `./dev verify` runs a rewritten function and the original from the same random states, 20,000 by
   default. `./dev test-movies ALL=1` replays 84 recordings, 770,983 frames, and compares picture, memory, video chip and
   sound: the translation with recorded checksums, the rewritten code with the original (except the 32 unused bytes
-  below the stack). `./dev test` replays the 12 shortest and checks types, speed, the window, the page and that nothing
+  below the stack). `./dev test` replays 12 short ones and checks types, speed, the window, the page and that nothing
   published holds ROM data. All 84 recordings and `./dev test` pass. The translation's pictures matched an emulator's on
   22 recordings, before the emulator was removed.
 - **Blockers.** Of the 233 functions left, 54 have a branch that no test state takes and 38 take minutes to compare;
